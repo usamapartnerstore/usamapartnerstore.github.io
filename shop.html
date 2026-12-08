@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="crumbs" id="crumbs"><a href="index.html">Home</a> / Shop</div>
+  <div id="banner"></div>
+  <div class="listing">
+    <aside class="filters" id="filters"></aside>
+    <div>
+      <div class="toolbar">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="btn outline sm filter-toggle" id="ftoggle">Filters</button>
+          <span class="muted small" id="count"></span>
+          <div class="chips" id="active"></div>
+        </div>
+        <select id="sort" aria-label="Sort">
+          <option value="new">Newest</option><option value="best">Bestsellers</option>
+          <option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option>
+          <option value="az">Name A–Z</option>
+        </select>
+      </div>
+      <div class="grid g3" id="grid"><div class="spinner"></div></div>
+      <div class="loadmore"><button class="btn outline hidden" id="more">Load more</button></div>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { sb, renderShell, getBrands, getCategories, productCard, CARD_FIELDS, esc, $, $$, money } from "./assets/app.js";
+await renderShell();
+const brands = await getBrands(), cats = await getCategories();
+const P = new URLSearchParams(location.search);
+const st = {
+  brand: P.get("brand") || "", category: P.get("category") || "", gender: P.get("gender") || "",
+  sale: P.get("sale") === "1", q: (P.get("q") || "").trim(), sort: P.get("sort") || "new",
+  sizes: (P.get("size") || "").split(",").filter(Boolean), colors: (P.get("color") || "").split(",").filter(Boolean),
+  min: P.get("min") || "", max: P.get("max") || "",
+};
+const PAGE = 24; let page = 0, total = 0;
+const brand = brands.find(b => b.slug === st.brand);
+const cat = cats.find(c => c.slug === st.category);
+const G = { women: "Women", men: "Men", kids: "Kids" };
+
+// heading / brand banner
+let title = [st.sale ? "Sale" : "", G[st.gender] ? G[st.gender] + "'s" : "", brand && st.gender ? brand.name : "", cat ? cat.name : ""].filter(Boolean).join(" ");
+if (st.q) title = `Search: "${st.q}"`;
+if (!title) title = st.sort === "new" && P.get("sort") ? "New arrivals" : st.sort === "best" && P.get("sort") ? "Bestsellers" : "All shoes";
+if (brand && !st.gender && !cat) {
+  $("#banner").innerHTML = `<div class="brand-banner">${brand.banner_url ? `<img src="${esc(brand.banner_url)}" alt="">` : ""}<div class="cap"><h1>${esc(brand.name)}</h1>${brand.description ? `<p>${esc(brand.description)}</p>` : ""}</div></div>`;
+} else {
+  $("#banner").innerHTML = `<div class="list-head" style="margin-bottom:20px"><h1>${esc(title)}</h1>${brand?.description && !cat ? `<p class="muted">${esc(brand.description)}</p>` : ""}</div>`;
+}
+document.title = `${brand && !st.gender ? brand.name : title} | SoleStreet`;
+$("#crumbs").innerHTML = `<a href="index.html">Home</a> / ${brand ? `<a href="brands.html">Brands</a> / <a href="shop.html?brand=${brand.slug}">${esc(brand.name)}</a>` : `<a href="shop.html">Shop</a>`}${cat ? " / " + esc(cat.name) : ""}`;
+$("#sort").value = st.sort;
+
+function go(changes) {
+  const n = { ...st, ...changes };
+  const q = new URLSearchParams();
+  ["brand", "category", "gender", "q", "min", "max"].forEach(k => n[k] && q.set(k, n[k]));
+  if (n.sale) q.set("sale", "1");
+  if (n.sort && n.sort !== "new") q.set("sort", n.sort);
+  if (n.sizes.length) q.set("size", n.sizes.join(","));
+  if (n.colors.length) q.set("color", n.colors.join(","));
+  location.search = q.toString();
+}
+
+function query(sel, opts) {
+  let q = sb.from("products").select(sel, opts).eq("is_published", true);
+  if (brand) q = q.eq("brand_id", brand.id);
+  if (cat) q = q.eq("category_id", cat.id);
+  if (st.gender === "kids") q = q.eq("gender", "kids");
+  else if (st.gender) q = q.in("gender", [st.gender, "unisex"]);
+  return q;
+}
+
+async function load() {
+  let q = query(CARD_FIELDS, { count: "exact" });
+  if (st.sale) q = q.eq("on_sale", true);
+  if (st.q) {
+    const s = st.q.replace(/[%,()]/g, " ");
+    const bIds = brands.filter(b => b.name.toLowerCase().includes(st.q.toLowerCase())).map(b => b.id);
+    q = q.or([`title.ilike.%${s}%`, `description.ilike.%${s}%`, `tags.cs.{${s.toLowerCase()}}`, ...(bIds.length ? [`brand_id.in.(${bIds.join(",")})`] : [])].join(","));
+  }
+  if (st.sizes.length) q = q.overlaps("sizes", st.sizes);
+  if (st.colors.length) q = q.overlaps("colors", st.colors);
+  if (st.min) q = q.gte("price", st.min);
+  if (st.max) q = q.lte("price", st.max);
+  const order = { new: ["created_at", false], best: ["sold_count", false], price_asc: ["price", true], price_desc: ["price", false], az: ["title", true] }[st.sort] || ["created_at", false];
+  q = q.order(order[0], { ascending: order[1] }).order("id").range(page * PAGE, page * PAGE + PAGE - 1);
+  const { data, count, error } = await q;
+  if (error) { $("#grid").innerHTML = `<div class="alert err">${esc(error.message)}</div>`; return; }
+  total = count || 0;
+  const html = (data || []).map(productCard).join("");
+  if (page === 0) $("#grid").innerHTML = html || `<div class="empty-state" style="grid-column:1/-1"><h3>No products found</h3><p>${brand && !st.q ? `New ${esc(brand.name)} styles are coming soon.` : "Try removing some filters or searching for something else."}</p><p style="margin-top:14px"><a class="btn" href="shop.html">Browse all shoes</a></p></div>`;
+  else $("#grid").insertAdjacentHTML("beforeend", html);
+  $("#count").textContent = `${total} ${total === 1 ? "product" : "products"}`;
+  $("#more").classList.toggle("hidden", (page + 1) * PAGE >= total);
+}
+
+async function filters() {
+  const { data } = await query("sizes,colors,price").limit(1000);
+  const sizes = [...new Set((data || []).flatMap(p => p.sizes || []))].sort((a, b) => (parseFloat(a) - parseFloat(b)) || a.localeCompare(b));
+  const colors = [...new Set((data || []).flatMap(p => p.colors || []))].sort();
+  const box = (k, v, label, on) => `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${on ? "checked" : ""}> ${esc(label)}</label>`;
+  $("#filters").innerHTML = `
+    <h4>Gender</h4>${["women", "men", "kids"].map(g => `<label><input type="radio" name="g" value="${g}" ${st.gender === g ? "checked" : ""}> ${G[g]}</label>`).join("")}<label><input type="radio" name="g" value="" ${!st.gender ? "checked" : ""}> All</label>
+    <h4>Category</h4>${cats.map(c => `<label><input type="radio" name="c" value="${c.slug}" ${st.category === c.slug ? "checked" : ""}> ${esc(c.name)}</label>`).join("")}<label><input type="radio" name="c" value="" ${!st.category ? "checked" : ""}> All categories</label>
+    <h4>Brand</h4><select class="in" id="fbrand"><option value="">All brands</option>${brands.map(b => `<option value="${b.slug}" ${st.brand === b.slug ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
+    ${sizes.length ? `<h4>Size</h4><div class="sizes">${sizes.map(s => `<button data-size="${esc(s)}" class="${st.sizes.includes(s) ? "on" : ""}">${esc(s)}</button>`).join("")}</div>` : ""}
+    ${colors.length ? `<h4>Colour</h4>${colors.map(c => box("color", c, c, st.colors.includes(c))).join("")}` : ""}
+    <h4>Price</h4><div class="pr"><input id="pmin" type="number" min="0" placeholder="Min" value="${esc(st.min)}"> – <input id="pmax" type="number" min="0" placeholder="Max" value="${esc(st.max)}"><button class="btn sm" id="pgo">Go</button></div>
+    <label style="margin-top:14px"><input type="checkbox" id="fsale" ${st.sale ? "checked" : ""}> <b>Sale only</b></label>`;
+  $$("input[name=g]").forEach(r => r.onchange = () => go({ gender: r.value }));
+  $$("input[name=c]").forEach(r => r.onchange = () => go({ category: r.value }));
+  $("#fbrand").onchange = e => go({ brand: e.target.value });
+  $$("[data-size]").forEach(b => b.onclick = () => { const s = b.dataset.size; go({ sizes: st.sizes.includes(s) ? st.sizes.filter(x => x !== s) : [...st.sizes, s] }); });
+  $$("input[data-k=color]").forEach(c => c.onchange = () => go({ colors: c.checked ? [...st.colors, c.value] : st.colors.filter(x => x !== c.value) }));
+  $("#pgo").onclick = () => go({ min: $("#pmin").value, max: $("#pmax").value });
+  $("#fsale").onchange = e => go({ sale: e.target.checked });
+
+  const act = [];
+  if (st.q) act.push(["q", `"${st.q}"`]);
+  if (st.sale) act.push(["sale", "Sale"]);
+  st.sizes.forEach(s => act.push(["size:" + s, "Size " + s]));
+  st.colors.forEach(c => act.push(["color:" + c, c]));
+  if (st.min || st.max) act.push(["price", `${st.min ? money(st.min) : "0"} – ${st.max ? money(st.max) : "any"}`]);
+  $("#active").innerHTML = act.map(([k, l]) => `<button class="chip on" data-rm="${esc(k)}">${esc(l)} ✕</button>`).join("");
+  $$("[data-rm]").forEach(b => b.onclick = () => {
+    const k = b.dataset.rm;
+    if (k === "q") go({ q: "" }); else if (k === "sale") go({ sale: false }); else if (k === "price") go({ min: "", max: "" });
+    else if (k.startsWith("size:")) go({ sizes: st.sizes.filter(x => x !== k.slice(5)) });
+    else if (k.startsWith("color:")) go({ colors: st.colors.filter(x => x !== k.slice(6)) });
+  });
+}
+
+$("#sort").onchange = e => go({ sort: e.target.value });
+$("#more").onclick = () => { page++; load(); };
+$("#ftoggle").onclick = () => $("#filters").classList.toggle("open");
+if (sb) { await Promise.all([filters(), load()]); }
+else $("#grid").innerHTML = `<div class="empty-state" style="grid-column:1/-1"><h3>Store is being set up</h3></div>`;
+</script>
+</body>
+</html>
