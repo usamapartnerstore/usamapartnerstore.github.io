@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkout | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <h1 class="page-title">Checkout</h1>
+  <div id="co"><div class="spinner"></div></div>
+</main>
+<script type="module">
+import { sb, FN_URL, renderShell, refreshCart, calcTotals, money, esc, $, $$, img, PLACEHOLDER, getUser, clearCart, errMsg } from "./assets/app.js";
+import { SUPABASE_KEY } from "./assets/config.js";
+const s = await renderShell();
+const CODES = "AF AX AL DZ AS AD AO AI AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BR BN BG BF BI KH CM CA CV KY CF TD CL CN CO KM CG CD CR CI HR CY CZ DK DJ DM DO EC EG SV GQ ER EE SZ ET FJ FI FR GF PF GA GM GE DE GH GI GR GL GD GP GU GT GG GN GW GY HT HN HK HU IS IN ID IQ IE IM IL IT JM JP JE JO KZ KE KI XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MH MQ MR MU YT MX FM MD MC MN ME MS MA MZ MM NA NP NL NC NZ NI NE NG MK NO OM PK PW PS PA PG PY PE PH PL PT PR QA RE RO RW KN LC VC WS SM ST SA SN RS SC SL SG SK SI SB SO ZA KR SS ES LK SR SE CH TW TJ TZ TH TL TG TO TT TN TR TM TC TV UG UA AE GB US UY UZ VU VA VE VN VG VI ZM ZW".split(" ");
+const dn = new Intl.DisplayNames(["en"], { type: "region" });
+const COUNTRIES = CODES.map(c => dn.of(c)).sort();
+
+const lines = (await refreshCart()).filter(l => !l.unavailable);
+if (!lines.length) { $("#co").innerHTML = `<div class="empty-state"><h3>Your bag is empty</h3><p style="margin-top:14px"><a class="btn" href="shop.html">Start shopping</a></p></div>`; }
+else if (!s.card_enabled && !s.cod_enabled) { $("#co").innerHTML = `<div class="alert info">We're not taking orders just yet - checkout will open very soon. Your bag has been saved.</div>`; }
+else await build();
+
+async function build() {
+  const user = await getUser();
+  let addrs = [], prof = null;
+  if (user) {
+    const [a, p] = await Promise.all([
+      sb.from("addresses").select("*").order("is_default", { ascending: false }),
+      sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+    ]);
+    addrs = a.data || []; prof = p.data;
+  }
+  const d = addrs[0] || {};
+  let coupon = JSON.parse(localStorage.getItem("ss_coupon") || "null");
+  const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
+  if (coupon) {
+    const { data } = await sb.rpc("check_coupon", { p_code: coupon.code, p_subtotal: subtotal });
+    coupon = data?.valid ? { code: data.code, discount: Number(data.discount) } : null;
+  }
+  const t = calcTotals(subtotal, coupon?.discount || 0, s);
+  const methods = [
+    s.card_enabled && { v: "card", t: "Credit / debit card", d: "Pay securely with Stripe. You'll be taken to a secure payment page." },
+    s.cod_enabled && { v: "cod", t: "Cash on Delivery", d: "Pay in cash when your order arrives." },
+  ].filter(Boolean);
+
+  $("#co").innerHTML = `<form class="cartwrap" id="form" novalidate>
+    <div>
+      ${user ? `<div class="alert ok">Signed in as ${esc(user.email)}</div>` : `<div class="alert info">Have an account? <a href="account.html?next=checkout.html"><u>Sign in</u></a> for faster checkout - or continue as a guest.</div>`}
+      <div class="co-sec"><h3>Contact</h3>
+        <div class="row2"><label class="f"><span>Full name *</span><input class="in" name="full_name" required autocomplete="name" value="${esc(d.full_name || prof?.full_name || "")}"></label>
+        <label class="f"><span>Email address *</span><input class="in" name="email" type="email" required autocomplete="email" value="${esc(user?.email || "")}"></label></div>
+        <label class="f"><span>Phone number *</span><input class="in" name="phone" type="tel" required autocomplete="tel" value="${esc(d.phone || prof?.phone || "")}"></label>
+      </div>
+      <div class="co-sec"><h3>Delivery address</h3>
+        ${addrs.length > 1 ? `<label class="f"><span>Saved addresses</span><select class="in" id="saved">${addrs.map((a, i) => `<option value="${i}">${esc([a.label, a.address_line1, a.city, a.country].filter(Boolean).join(", "))}</option>`).join("")}</select></label>` : ""}
+        <label class="f"><span>Country *</span><select class="in" name="country" required autocomplete="country-name"><option value="">Select country</option>${COUNTRIES.map(c => `<option ${c === d.country ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <label class="f"><span>Street address *</span><input class="in" name="address_line1" required autocomplete="address-line1" placeholder="House number and street" value="${esc(d.address_line1 || "")}"></label>
+        <label class="f"><span>Apartment, suite, etc. (optional)</span><input class="in" name="address_line2" autocomplete="address-line2" value="${esc(d.address_line2 || "")}"></label>
+        <div class="row3"><label class="f"><span>City *</span><input class="in" name="city" required autocomplete="address-level2" value="${esc(d.city || "")}"></label>
+        <label class="f"><span>State / region</span><input class="in" name="state" autocomplete="address-level1" value="${esc(d.state || "")}"></label>
+        <label class="f"><span>Postal code *</span><input class="in" name="postal_code" required autocomplete="postal-code" value="${esc(d.postal_code || "")}"></label></div>
+        <label class="f"><span>Order note (optional)</span><textarea class="in" name="note" maxlength="1000"></textarea></label>
+        ${user ? `<label class="check"><input type="checkbox" name="save_address" ${addrs.length ? "" : "checked"}> Save this address to my account</label>` : ""}
+      </div>
+      <div class="co-sec"><h3>Payment</h3>
+        ${methods.map((m, i) => `<label class="pay-opt ${i ? "" : "on"}"><input type="radio" name="payment_method" value="${m.v}" ${i ? "" : "checked"}><span><b>${m.t}</b><span class="small muted">${m.d}</span></span></label>`).join("")}
+        ${s.card_enabled && s.payment_mode === "test" ? `<div class="alert info small">Card payments are in TEST mode - no real money will be charged.</div>` : ""}
+      </div>
+    </div>
+    <aside class="summary">
+      <h3>Order summary</h3>
+      ${lines.map(l => `<div class="mini"><img src="${img(l.image)}" alt="" onerror="this.src='${PLACEHOLDER}'"><div><b>${esc(l.title)}</b><br><span class="muted">${[l.color, l.size && "Size " + l.size].filter(Boolean).map(esc).join(" · ")} · Qty ${l.qty}</span></div><div>${money(l.price * l.qty)}</div></div>`).join("")}
+      <div class="r" style="margin-top:10px"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
+      ${coupon ? `<div class="r"><span>Discount (${esc(coupon.code)})</span><span>−${money(t.discount)}</span></div>` : ""}
+      <div class="r"><span>Shipping</span><span>${t.shipping ? money(t.shipping) : "Free"}</span></div>
+      ${t.tax > 0 && !s.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(t.tax)}</span></div>` : ""}
+      <div class="r tot"><span>Total</span><span>${money(t.total)}</span></div>
+      ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
+      <div id="err"></div>
+      <button class="btn red block" id="place" style="margin-top:14px">Place order</button>
+      <p class="small muted" style="margin-top:10px">By placing your order you agree to our <a href="page.html?p=terms"><u>terms</u></a> and <a href="page.html?p=privacy"><u>privacy policy</u></a>.</p>
+    </aside>
+  </form>`;
+
+  $$(".pay-opt input").forEach(r => r.onchange = () => $$(".pay-opt").forEach(o => o.classList.toggle("on", o.contains(r) && r.checked)));
+  $("#saved")?.addEventListener("change", e => {
+    const a = addrs[e.target.value], f = $("#form");
+    ["full_name", "phone", "country", "address_line1", "address_line2", "city", "state", "postal_code"].forEach(k => { if (f[k]) f[k].value = a[k] || ""; });
+  });
+
+  $("#form").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = $("#place");
+    const bad = [...f.querySelectorAll("[required]")].find(i => !i.value.trim());
+    if (bad) { bad.focus(); $("#err").innerHTML = `<div class="alert err">Please fill in all required fields.</div>`; return; }
+    btn.disabled = true; btn.textContent = "Placing order…"; $("#err").innerHTML = "";
+    const fd = Object.fromEntries(new FormData(f));
+    const payload = { ...fd, save_address: !!fd.save_address, coupon_code: coupon?.code || "", items: lines.map(l => ({ variant_id: l.variant_id, quantity: l.qty })) };
+    try {
+      const { data, error } = await sb.rpc("place_order", { p: payload });
+      if (error) throw error;
+      if (data.payment_method === "card") {
+        btn.textContent = "Redirecting to secure payment…";
+        const r = await fetch(`${FN_URL}/create-checkout`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+          body: JSON.stringify({ order_id: data.id, access_token: data.access_token }) });
+        const j = await r.json();
+        clearCart();
+        if (!r.ok || !j.url) { location.href = `order.html?id=${data.id}&t=${data.access_token}&payerror=${encodeURIComponent(j.error || "Payment could not be started")}`; return; }
+        location.href = j.url;
+      } else {
+        fetch(`${FN_URL}/send-order-email`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+          body: JSON.stringify({ order_id: data.id, access_token: data.access_token, type: "confirmation" }) }).catch(() => {});
+        clearCart();
+        location.href = `order.html?id=${data.id}&t=${data.access_token}&new=1`;
+      }
+    } catch (err) {
+      $("#err").innerHTML = `<div class="alert err">${esc(errMsg(err))}</div>`;
+      btn.disabled = false; btn.textContent = "Place order";
+    }
+  };
+}
+</script>
+</body>
+</html>
