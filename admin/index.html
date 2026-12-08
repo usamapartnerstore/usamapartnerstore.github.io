@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e4002b'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+body{background:#f6f6f4}
+.adm{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
+.side{background:#111;color:#fff;padding:20px 0;position:sticky;top:0;height:100vh;overflow:auto}
+.side .logo{display:block;padding:0 20px 18px;color:#fff;font-size:22px}
+.side a.nav{display:flex;justify-content:space-between;padding:10px 20px;font-size:14px;font-weight:700;color:#ccc}
+.side a.nav:hover,.side a.nav.on{background:#222;color:#fff;border-left:3px solid var(--accent);padding-left:17px}
+.side .sep{font-size:11px;text-transform:uppercase;color:#777;padding:16px 20px 6px;letter-spacing:1px}
+.side .nb{background:var(--accent);color:#fff;border-radius:10px;font-size:11px;padding:0 7px}
+.content{padding:26px 30px 80px;min-width:0}
+.content h1{font-size:26px;text-transform:uppercase;font-weight:900;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.panel{background:#fff;border:1px solid var(--line);padding:20px;margin-bottom:18px}
+.panel h3{font-size:15px;text-transform:uppercase;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.stat{background:#fff;border:1px solid var(--line);padding:16px}
+.stat .v{font-size:26px;font-weight:900}
+.stat .l{font-size:12px;text-transform:uppercase;color:var(--muted);font-weight:700}
+.stat.red .v{color:var(--accent)}
+table.t{width:100%;border-collapse:collapse;background:#fff;font-size:14px}
+table.t th{text-align:left;font-size:12px;text-transform:uppercase;color:var(--muted);padding:10px;border-bottom:2px solid var(--line);white-space:nowrap}
+table.t td{padding:10px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.t tr.click{cursor:pointer}
+table.t tr.click:hover td{background:#fafafa}
+.tw{overflow:auto;border:1px solid var(--line)}
+.thumb{width:48px;height:48px;object-fit:cover;background:var(--soft)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.bar .in{width:auto;min-width:200px;padding:8px 10px;font-size:14px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.imgs{display:flex;flex-wrap:wrap;gap:10px}
+.imgs .im{position:relative;width:110px}
+.imgs img{width:110px;height:110px;object-fit:cover;background:var(--soft);border:1px solid var(--line)}
+.imgs .im div{display:flex;gap:4px;margin-top:4px}
+.imgs .im button{flex:1;font-size:11px;padding:3px;border:1px solid #ccc;background:#fff;cursor:pointer}
+.vt input{width:80px;padding:6px;border:1px solid #bbb}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;z-index:100;padding:40px 16px;overflow:auto}
+.modal .mb{background:#fff;width:100%;max-width:640px;padding:24px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;font-size:14px}
+.kv b{color:var(--muted);font-weight:700}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:14px}
+.login{max-width:400px;margin:80px auto;background:#fff;padding:30px;border:1px solid var(--line)}
+.topm{display:none}
+@media(max-width:900px){.adm{grid-template-columns:1fr}.side{position:fixed;left:-260px;width:240px;z-index:80;transition:left .2s}.side.open{left:0}.topm{display:flex;background:#111;color:#fff;padding:10px 16px;align-items:center;gap:12px;position:sticky;top:0;z-index:70}.content{padding:18px 14px 80px}.g2,.g3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"><div class="spinner"></div></div>
+<script type="module" src="admin.js"></script>
+</body>
+</html>
