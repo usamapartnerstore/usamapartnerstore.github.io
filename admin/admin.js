@@ -71,7 +71,7 @@ async function loadRefs() {
     must(sb.from("categories").select("*").order("sort").order("name")),
     must(sb.from("suppliers").select("*").order("name")),
   ]);
-  sessionStorage.removeItem("ss_settings");
+  ["ss_settings_v2", "ss_brands_v2", "ss_cats_v2"].forEach((k) => localStorage.removeItem(k));
 }
 
 /* ================= LAYOUT & ROUTER ================= */
