@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Bag | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <h1 class="page-title">Your bag</h1>
+  <div id="cart"><div class="spinner"></div></div>
+</main>
+<script type="module">
+import { sb, renderShell, refreshCart, setQty, calcTotals, money, esc, $, $$, img, PLACEHOLDER } from "./assets/app.js";
+const s = await renderShell();
+let coupon = JSON.parse(localStorage.getItem("ss_coupon") || "null");
+
+async function draw() {
+  const lines = await refreshCart();
+  if (!lines.length) {
+    $("#cart").innerHTML = `<div class="empty-state"><h3>Your bag is empty</h3><p>Find something you love.</p><p style="margin-top:14px"><a class="btn" href="shop.html">Start shopping</a></p></div>`;
+    return;
+  }
+  const valid = lines.filter(l => !l.unavailable);
+  const subtotal = valid.reduce((a, l) => a + l.price * Math.min(l.qty, l.max ?? 10), 0);
+  if (coupon && sb) {
+    const { data } = await sb.rpc("check_coupon", { p_code: coupon.code, p_subtotal: subtotal });
+    coupon = data?.valid ? { code: data.code, discount: Number(data.discount) } : (localStorage.removeItem("ss_coupon"), toastErr(data?.message), null);
+  }
+  const t = calcTotals(subtotal, coupon?.discount || 0, s);
+  const blocked = lines.some(l => l.unavailable || (l.max != null && l.qty > l.max));
+  $("#cart").innerHTML = `<div class="cartwrap">
+    <div>${lines.map(l => `<div class="line">
+      <a href="product.html?slug=${encodeURIComponent(l.slug)}"><img src="${img(l.image)}" alt="" onerror="this.src='${PLACEHOLDER}'"></a>
+      <div>
+        <div class="small up"><b>${esc(l.brand)}</b></div>
+        <a class="t" href="product.html?slug=${encodeURIComponent(l.slug)}">${esc(l.title)}</a>
+        <div class="meta">${[l.color, l.size && "Size " + l.size].filter(Boolean).map(esc).join(" · ")}</div>
+        ${l.unavailable ? `<div class="warn">This item is no longer available - please remove it.</div>` : l.max != null && l.qty > l.max ? `<div class="warn">Only ${l.max} left - quantity will be reduced.</div>` : ""}
+        <div style="display:flex;gap:14px;align-items:center;margin-top:10px">
+          ${l.unavailable ? "" : `<div class="qty"><button data-dec="${l.variant_id}" aria-label="Less">−</button><input value="${l.qty}" readonly aria-label="Quantity"><button data-inc="${l.variant_id}" aria-label="More">+</button></div>`}
+          <button class="rm" data-rm="${l.variant_id}">Remove</button>
+        </div>
+      </div>
+      <div class="price">${l.unavailable ? "" : money(l.price * l.qty)}</div>
+    </div>`).join("")}</div>
+    <aside class="summary">
+      <h3>Order summary</h3>
+      <div class="r"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
+      ${coupon ? `<div class="r"><span>Discount (${esc(coupon.code)}) <button class="rm" id="rmc" style="margin:0">remove</button></span><span>−${money(t.discount)}</span></div>` : ""}
+      <div class="r"><span>Shipping</span><span>${t.shipping ? money(t.shipping) : "Free"}</span></div>
+      ${t.tax > 0 && !s.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(t.tax)}</span></div>` : ""}
+      <div class="r tot"><span>Total</span><span>${money(t.total)}</span></div>
+      ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
+      ${Number(s.free_shipping_threshold) > 0 && t.shipping > 0 ? `<div class="small" style="margin-top:8px">Spend ${money(s.free_shipping_threshold - (t.subtotal - t.discount))} more for free shipping.</div>` : ""}
+      ${coupon ? "" : `<form class="coupon" id="cform"><input id="ccode" placeholder="Discount code" aria-label="Discount code"><button class="btn sm">Apply</button></form><div id="cerr" class="small" style="color:var(--accent)"></div>`}
+      <a class="btn red block" href="checkout.html" style="margin-top:14px" ${blocked ? 'onclick="return false" disabled' : ""}>Checkout securely</a>
+      ${blocked ? `<div class="small" style="color:var(--accent);margin-top:8px">Please fix the items marked above to continue.</div>` : ""}
+      <a class="btn outline block" href="shop.html" style="margin-top:8px">Continue shopping</a>
+    </aside></div>`;
+  $$("[data-inc]").forEach(b => b.onclick = () => { const l = lines.find(x => x.variant_id === b.dataset.inc); setQty(l.variant_id, Math.min(l.qty + 1, l.max ?? 10)); draw(); });
+  $$("[data-dec]").forEach(b => b.onclick = () => { const l = lines.find(x => x.variant_id === b.dataset.dec); setQty(l.variant_id, l.qty - 1); draw(); });
+  $$("[data-rm]").forEach(b => b.onclick = () => { setQty(b.dataset.rm, 0); draw(); });
+  // auto-correct quantities that exceed stock
+  lines.forEach(l => { if (!l.unavailable && l.max != null && l.qty > l.max && l.max > 0) setQty(l.variant_id, l.max); });
+  $("#rmc")?.addEventListener("click", () => { coupon = null; localStorage.removeItem("ss_coupon"); draw(); });
+  $("#cform")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const code = $("#ccode").value.trim(); if (!code || !sb) return;
+    const { data } = await sb.rpc("check_coupon", { p_code: code, p_subtotal: subtotal });
+    if (data?.valid) { coupon = { code: data.code, discount: Number(data.discount) }; localStorage.setItem("ss_coupon", JSON.stringify(coupon)); draw(); }
+    else $("#cerr").textContent = data?.message || "Invalid code";
+  });
+}
+function toastErr(m) { if (m) setTimeout(() => { const e = $("#cerr"); if (e) e.textContent = m; }, 50); }
+draw();
+</script>
+</body>
+</html>
