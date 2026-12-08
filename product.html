@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Product | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap" id="main"><div class="spinner"></div></main>
+
+<script type="module">
+import { sb, renderShell, productCard, CARD_FIELDS, esc, $, $$, money, addToCart, param, img, PLACEHOLDER, toast } from "./assets/app.js";
+const s = await renderShell();
+const slug = param("slug");
+const main = $("#main");
+const notFound = () => main.innerHTML = `<div class="empty-state" style="margin:60px 0"><h3>Product not found</h3><p>This product may no longer be available.</p><p style="margin-top:14px"><a class="btn" href="shop.html">Continue shopping</a></p></div>`;
+
+if (!sb || !slug) notFound();
+else {
+  const { data: p } = await sb.from("products")
+    .select("*,brand:brands(name,slug),category:categories(name,slug),variants:product_variants(id,color,size,stock)")
+    .eq("slug", slug).eq("is_published", true).maybeSingle();
+  if (!p) notFound(); else render(p);
+}
+
+function render(p) {
+  document.title = `${p.brand?.name ? p.brand.name + " " : ""}${p.title} | ${s.store_name}`;
+  const images = p.images?.length ? p.images : [PLACEHOLDER];
+  const variants = p.variants || [];
+  const colors = [...new Set(variants.map(v => v.color).filter(Boolean))];
+  const sizesAll = [...new Set(variants.map(v => v.size).filter(Boolean))].sort((a, b) => (parseFloat(a) - parseFloat(b)) || a.localeCompare(b));
+  const sale = p.compare_at_price && Number(p.compare_at_price) > Number(p.price);
+  let color = colors.length === 1 ? colors[0] : (colors[0] || ""), size = "", qty = 1;
+  const inStock = (v) => v && (!p.track_stock || v.stock > 0);
+  const findV = () => variants.find(v => (v.color || "") === (colors.length ? color : (v.color || "")) && (v.size || "") === (sizesAll.length ? size : (v.size || "")));
+
+  main.innerHTML = `
+  <div class="crumbs"><a href="index.html">Home</a> / ${p.brand ? `<a href="shop.html?brand=${p.brand.slug}">${esc(p.brand.name)}</a> / ` : ""}${p.category ? `<a href="shop.html?category=${p.category.slug}">${esc(p.category.name)}</a> / ` : ""}${esc(p.title)}</div>
+  <div class="pdp">
+    <div class="gallery">
+      <div class="thumbs">${images.length > 1 ? images.map((u, i) => `<img src="${img(u)}" data-i="${i}" class="${i ? "" : "on"}" alt="">`).join("") : ""}</div>
+      <div class="mainimg"><img id="mainimg" src="${img(images[0])}" alt="${esc(p.title)}" onerror="this.src='${PLACEHOLDER}'"></div>
+    </div>
+    <div>
+      ${p.brand ? `<a class="brand" href="shop.html?brand=${p.brand.slug}">${esc(p.brand.name)}</a>` : ""}
+      <h1>${esc(p.title)}</h1>
+      <div class="price">${money(p.price)}${sale ? `<s>${money(p.compare_at_price)}</s><span class="off">Save ${money(p.compare_at_price - p.price)}</span>` : ""}</div>
+      ${s.tax_rate > 0 ? `<div class="small muted">${s.tax_inclusive ? `Includes ${esc(s.tax_label)}` : `${esc(s.tax_label)} calculated at checkout`}</div>` : ""}
+      ${colors.length ? `<div class="opt"><h4>Colour: <span id="colname">${esc(color)}</span></h4><div class="opts" id="colors">${colors.map(c => `<button data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>` : ""}
+      ${sizesAll.length ? `<div class="opt"><h4>Size <span id="sizehint" class="muted small"></span></h4><div class="opts" id="sizes"></div></div>` : ""}
+      <div class="opt"><h4>Quantity</h4><div class="qty"><button id="qm" aria-label="Less">−</button><input id="qv" value="1" inputmode="numeric" aria-label="Quantity"><button id="qp" aria-label="More">+</button></div></div>
+      <div class="buy"><button class="btn red" id="add">Add to bag</button></div>
+      <div class="stockline" id="stock"></div>
+      <div class="acc">
+        ${p.description ? `<details open><summary>Description</summary><div class="body">${esc(p.description)}</div></details>` : ""}
+        ${p.sku ? `<details><summary>Details</summary><div class="body">Product code: ${esc(p.sku)}${p.colors?.length ? "\nColours: " + esc(p.colors.join(", ")) : ""}</div></details>` : ""}
+        <details><summary>Delivery</summary><div class="body">${esc(s.shipping_policy || "")}\n\n${Number(s.free_shipping_threshold) > 0 ? `Free shipping on orders over ${money(s.free_shipping_threshold)}. ` : ""}${Number(s.shipping_flat) > 0 ? `Standard shipping ${money(s.shipping_flat)}.` : ""}</div></details>
+        <details><summary>Returns</summary><div class="body">${esc(s.returns_policy || "")}</div></details>
+      </div>
+    </div>
+  </div>
+  <section class="blk hidden" id="rel"><div class="sec-h"><h2>More from ${esc(p.brand?.name || "this collection")}</h2>${p.brand ? `<a href="shop.html?brand=${p.brand.slug}">View all</a>` : ""}</div><div class="grid" id="relg"></div></section>`;
+
+  $$(".thumbs img").forEach(t => t.onclick = () => { $("#mainimg").src = t.src; $$(".thumbs img").forEach(x => x.classList.toggle("on", x === t)); });
+
+  function drawSizes() {
+    if (!sizesAll.length) return;
+    $("#sizes").innerHTML = sizesAll.map(z => {
+      const v = variants.find(v => v.size === z && (!colors.length || v.color === color));
+      const ok = inStock(v);
+      return `<button data-z="${esc(z)}" class="${!ok ? "na" : ""} ${z === size ? "on" : ""}" ${!ok ? "disabled" : ""}>${esc(z)}</button>`;
+    }).join("");
+    $$("#sizes button").forEach(b => b.onclick = () => { size = b.dataset.z; drawSizes(); update(); });
+  }
+  function update() {
+    if (colors.length) { $$("#colors button").forEach(b => b.classList.toggle("on", b.dataset.c === color)); $("#colname").textContent = color; }
+    const v = findV(); const line = $("#stock"); line.className = "stockline";
+    if (sizesAll.length && !size) { line.textContent = ""; $("#sizehint").textContent = "- please select"; return; }
+    if (sizesAll.length) $("#sizehint").textContent = "";
+    if (!inStock(v)) { line.textContent = "Out of stock"; line.classList.add("out"); $("#add").disabled = true; return; }
+    $("#add").disabled = false;
+    if (p.track_stock && v.stock <= 5) { line.textContent = `Only ${v.stock} left`; line.classList.add("low"); } else line.textContent = "In stock";
+    if (p.track_stock && qty > v.stock) { qty = v.stock; $("#qv").value = qty; }
+  }
+  if (colors.length) $$("#colors button").forEach(b => b.onclick = () => {
+    color = b.dataset.c; const v = variants.find(v => v.size === size && v.color === color); if (!inStock(v)) size = "";
+    drawSizes(); update();
+  });
+  const setQ = (n) => { qty = Math.max(1, Math.min(10, n || 1)); $("#qv").value = qty; update(); };
+  $("#qm").onclick = () => setQ(qty - 1); $("#qp").onclick = () => setQ(qty + 1); $("#qv").onchange = e => setQ(parseInt(e.target.value));
+  drawSizes(); update();
+  if (!variants.length) { $("#stock").textContent = "Currently unavailable"; $("#add").disabled = true; }
+
+  $("#add").onclick = () => {
+    if (sizesAll.length && !size) { toast("Please select a size"); $("#sizes").scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    const v = findV(); if (!inStock(v)) return;
+    addToCart({ variant_id: v.id, product_id: p.id, slug: p.slug, title: p.title, brand: p.brand?.name || "", image: p.images?.[0] || "", color: v.color, size: v.size, price: Number(p.price) }, qty);
+    toast("Added to your bag");
+    $("#add").textContent = "Added ✓"; setTimeout(() => $("#add").textContent = "Add to bag", 1600);
+    if (!$("#viewbag")) $(".buy").insertAdjacentHTML("beforeend", `<a class="btn outline" id="viewbag" href="cart.html">View bag &amp; checkout</a>`);
+  };
+
+  // related
+  let rq = sb.from("products").select(CARD_FIELDS).eq("is_published", true).neq("id", p.id).limit(4);
+  rq = p.brand_id ? rq.eq("brand_id", p.brand_id) : rq.eq("category_id", p.category_id);
+  rq.order("sold_count", { ascending: false }).then(({ data }) => { if (data?.length) { $("#relg").innerHTML = data.map(productCard).join(""); $("#rel").classList.remove("hidden"); } });
+}
+</script>
+</body>
+</html>
