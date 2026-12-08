@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Account | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap"><div id="acc"><div class="spinner"></div></div></main>
+<script type="module">
+import { sb, renderShell, money, esc, $, $$, param, toast, errMsg } from "./assets/app.js";
+const s = await renderShell();
+const site = location.href.split("account.html")[0];
+const LABEL = { pending: "Pending", paid: "Paid", processing: "Processing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", refunded: "Refunded" };
+let recovering = location.hash.includes("type=recovery");
+
+const authBox = (mode = "login", msg = "", ok = "") => {
+  const t = { login: "Sign in", register: "Create account", forgot: "Reset password", reset: "Choose a new password" }[mode];
+  $("#acc").innerHTML = `<div class="auth"><h1 class="page-title">${t}</h1>
+  ${msg ? `<div class="alert err">${esc(msg)}</div>` : ""}${ok ? `<div class="alert ok">${esc(ok)}</div>` : ""}
+  <form id="af">
+    ${mode === "register" ? `<label class="f"><span>Full name</span><input class="in" name="name" required autocomplete="name"></label>
+      <label class="f"><span>Phone (optional)</span><input class="in" name="phone" type="tel" autocomplete="tel"></label>` : ""}
+    ${mode !== "reset" ? `<label class="f"><span>Email</span><input class="in" name="email" type="email" required autocomplete="email"></label>` : ""}
+    ${mode !== "forgot" ? `<label class="f"><span>${mode === "reset" ? "New password" : "Password"}</span><input class="in" name="password" type="password" required minlength="8" autocomplete="${mode === "login" ? "current-password" : "new-password"}"></label>` : ""}
+    ${mode === "register" || mode === "reset" ? `<p class="small muted" style="margin:-6px 0 12px">At least 8 characters.</p>` : ""}
+    <button class="btn block">${t}</button>
+  </form>
+  <div style="margin-top:16px;font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    ${mode === "login" ? `<a href="#" data-m="register"><u>Create an account</u></a><a href="#" data-m="forgot"><u>Forgot password?</u></a>` : mode !== "reset" ? `<a href="#" data-m="login"><u>Back to sign in</u></a>` : ""}
+  </div>
+  <p class="small muted" style="margin-top:20px">Ordered as a guest? <a href="order.html"><u>Track your order</u></a></p></div>`;
+  $$("[data-m]").forEach(a => a.onclick = (e) => { e.preventDefault(); authBox(a.dataset.m); });
+  $("#af").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      if (mode === "login") {
+        const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
+        if (error) throw error;
+        if (param("next")) { location.href = param("next"); return; }
+        return dash();
+      }
+      if (mode === "register") {
+        const { data, error } = await sb.auth.signUp({ email: f.email.value.trim(), password: f.password.value,
+          options: { data: { full_name: f.name.value.trim(), phone: f.phone.value.trim() }, emailRedirectTo: site + "account.html" } });
+        if (error) throw error;
+        if (data.session) return dash();
+        return authBox("login", "", "Account created! Please check your email and click the confirmation link, then sign in.");
+      }
+      if (mode === "forgot") {
+        const { error } = await sb.auth.resetPasswordForEmail(f.email.value.trim(), { redirectTo: site + "account.html" });
+        if (error) throw error;
+        return authBox("login", "", "If an account exists for that email, a password reset link has been sent.");
+      }
+      if (mode === "reset") {
+        const { error } = await sb.auth.updateUser({ password: f.password.value });
+        if (error) throw error;
+        recovering = false; history.replaceState(null, "", "account.html");
+        toast("Password updated"); return dash();
+      }
+    } catch (err) { authBox(mode, errMsg(err)); }
+  };
+};
+
+async function dash(tab = "orders") {
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return authBox();
+  const { data: prof } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  $("#acc").innerHTML = `<h1 class="page-title">Hi ${esc((prof?.full_name || user.email).split(" ")[0])}</h1>
+    <div class="tabs"><button data-t="orders">My orders</button><button data-t="addresses">Addresses</button><button data-t="profile">Account details</button>
+    ${prof?.role === "admin" ? `<button onclick="location.href='admin/'">Admin dashboard</button>` : ""}<button data-t="logout">Sign out</button></div><div id="tab"></div>`;
+  $$("[data-t]").forEach(b => b.onclick = () => show(b.dataset.t));
+  async function show(t) {
+    $$("[data-t]").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+    const box = $("#tab");
+    if (t === "logout") { await sb.auth.signOut(); return authBox("login", "", "You have been signed out."); }
+    if (t === "orders") {
+      box.innerHTML = `<div class="spinner"></div>`;
+      const { data } = await sb.rpc("my_orders");
+      box.innerHTML = (data || []).length ? data.map(o => `<div class="box" style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center">
+        <div><b>${esc(o.order_number)}</b> · <span class="muted small">${new Date(o.created_at).toLocaleDateString()}</span><br>
+        <span class="small">${o.items.map(i => esc(i.quantity + " × " + i.title)).join(", ")}</span></div>
+        <div style="text-align:right"><span class="status-pill st-${o.status}">${LABEL[o.status]}</span><div class="price" style="margin:6px 0">${money(o.total)}</div>
+        <a class="btn sm outline" href="order.html?id=${o.id}&t=${o.access_token}">View / track</a></div></div>`).join("")
+        : `<div class="empty-state"><h3>No orders yet</h3><p style="margin-top:14px"><a class="btn" href="shop.html">Start shopping</a></p></div>`;
+    }
+    if (t === "addresses") {
+      const { data } = await sb.from("addresses").select("*").order("is_default", { ascending: false }).order("created_at");
+      box.innerHTML = `${(data || []).map(a => `<div class="box"><b>${esc(a.label || a.full_name)}</b> ${a.is_default ? `<span class="status-pill st-paid">Default</span>` : ""}<br>
+        <span class="small">${esc([a.full_name, a.address_line1, a.address_line2, a.city, a.state, a.postal_code, a.country, a.phone].filter(Boolean).join(", "))}</span>
+        <div style="margin-top:10px;display:flex;gap:8px">${a.is_default ? "" : `<button class="btn sm outline" data-def="${a.id}">Make default</button>`}<button class="btn sm outline" data-edit="${a.id}">Edit</button><button class="btn sm outline" data-del="${a.id}">Delete</button></div></div>`).join("")}
+        <button class="btn" id="addA">Add address</button><div id="aform"></div>`;
+      const form = (a = {}) => {
+        $("#aform").innerHTML = `<form class="box" id="af2" style="margin-top:16px">
+          <label class="f"><span>Label (e.g. Home)</span><input class="in" name="label" value="${esc(a.label || "")}"></label>
+          <div class="row2"><label class="f"><span>Full name *</span><input class="in" name="full_name" required value="${esc(a.full_name || "")}"></label><label class="f"><span>Phone *</span><input class="in" name="phone" required value="${esc(a.phone || "")}"></label></div>
+          <label class="f"><span>Street address *</span><input class="in" name="address_line1" required value="${esc(a.address_line1 || "")}"></label>
+          <label class="f"><span>Apartment, suite (optional)</span><input class="in" name="address_line2" value="${esc(a.address_line2 || "")}"></label>
+          <div class="row2"><label class="f"><span>City *</span><input class="in" name="city" required value="${esc(a.city || "")}"></label><label class="f"><span>State / region</span><input class="in" name="state" value="${esc(a.state || "")}"></label></div>
+          <div class="row2"><label class="f"><span>Postal code *</span><input class="in" name="postal_code" required value="${esc(a.postal_code || "")}"></label><label class="f"><span>Country *</span><input class="in" name="country" required value="${esc(a.country || "")}"></label></div>
+          <button class="btn">Save address</button></form>`;
+        $("#af2").onsubmit = async (e) => {
+          e.preventDefault();
+          const v = Object.fromEntries(new FormData(e.target));
+          const q = a.id ? sb.from("addresses").update(v).eq("id", a.id) : sb.from("addresses").insert({ ...v, user_id: user.id, is_default: !(data || []).length });
+          const { error } = await q; if (error) return toast(errMsg(error));
+          toast("Address saved"); show("addresses");
+        };
+      };
+      $("#addA").onclick = () => form();
+      $$("[data-edit]").forEach(b => b.onclick = () => form(data.find(x => x.id === b.dataset.edit)));
+      $$("[data-del]").forEach(b => b.onclick = async () => { if (!confirm("Delete this address?")) return; await sb.from("addresses").delete().eq("id", b.dataset.del); show("addresses"); });
+      $$("[data-def]").forEach(b => b.onclick = async () => { await sb.from("addresses").update({ is_default: false }).eq("user_id", user.id); await sb.from("addresses").update({ is_default: true }).eq("id", b.dataset.def); show("addresses"); });
+    }
+    if (t === "profile") {
+      box.innerHTML = `<form class="box" id="pf" style="max-width:520px"><h3 style="margin-bottom:12px">Your details</h3>
+        <label class="f"><span>Full name</span><input class="in" name="full_name" value="${esc(prof?.full_name || "")}"></label>
+        <label class="f"><span>Phone</span><input class="in" name="phone" value="${esc(prof?.phone || "")}"></label>
+        <label class="f"><span>Email</span><input class="in" value="${esc(user.email)}" disabled></label><button class="btn">Save</button></form>
+        <form class="box" id="pw" style="max-width:520px"><h3 style="margin-bottom:12px">Change password</h3>
+        <label class="f"><span>New password</span><input class="in" name="password" type="password" minlength="8" required autocomplete="new-password"></label><button class="btn">Update password</button></form>`;
+      $("#pf").onsubmit = async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target));
+        const { error } = await sb.from("profiles").update(v).eq("id", user.id); toast(error ? errMsg(error) : "Saved"); };
+      $("#pw").onsubmit = async (e) => { e.preventDefault();
+        const { error } = await sb.auth.updateUser({ password: e.target.password.value }); toast(error ? errMsg(error) : "Password updated"); e.target.reset(); };
+    }
+  }
+  show(tab);
+}
+
+if (!sb) $("#acc").innerHTML = `<div class="empty-state"><h3>Store is being set up</h3></div>`;
+else {
+  sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") { recovering = true; authBox("reset"); } });
+  const { data } = await sb.auth.getSession();
+  if (recovering) authBox("reset");
+  else if (data.session) dash(); else authBox(param("mode") === "register" ? "register" : "login");
+}
+</script>
+</body>
+</html>
