@@ -264,19 +264,19 @@ const U = id => `https://images.unsplash.com/${id}?w=700&q=75`;
    link: store ka exact product page URL (optional). Khali ho to store homepage. */
 const PRODUCTS = [
   {brand:"Nike",          name:"Classic red running trainers",     cat:"trainers", gender:"men",   store:"jd",     img:U("photo-1542291026-7eec264c27ff"), tag:"new"},
-  {brand:"Adidas",        name:"White leather court trainers",     cat:"trainers", gender:"women", store:"office", img:U("photo-1549298916-b41d501d3772"), tag:""},
+  {brand:"Nike",          name:"Tan canvas low-top trainers",      cat:"trainers", gender:"women", store:"office", img:U("photo-1549298916-b41d501d3772"), tag:""},
   {brand:"New Balance",   name:"Retro suede runners",              cat:"trainers", gender:"men",   store:"schuh",  img:U("photo-1539185441755-769473a23570"), tag:"sale"},
   {brand:"Converse",      name:"High-top canvas sneakers",         cat:"trainers", gender:"women", store:"office", img:U("photo-1607522370275-f14206abe5d3"), tag:""},
   {brand:"Vans",          name:"Old-school skate shoes",           cat:"trainers", gender:"kids",  store:"schuh",  img:U("photo-1525966222134-fcfa99b8ae77"), tag:"new"},
-  {brand:"Puma",          name:"Everyday lifestyle trainers",      cat:"trainers", gender:"men",   store:"jd",     img:U("photo-1608231387042-66d1773070a5"), tag:"sale"},
+  {brand:"Trainers",      name:"Minimal white leather trainers",      cat:"trainers", gender:"men",   store:"jd",     img:U("photo-1608231387042-66d1773070a5"), tag:"sale"},
   {brand:"Dr. Martens",   name:"Classic leather lace-up boots",    cat:"boots",    gender:"women", store:"office", img:U("photo-1608256246200-53e635b5b65f"), tag:""},
-  {brand:"Timberland",    name:"Waterproof premium boots",         cat:"boots",    gender:"men",   store:"schuh",  img:U("photo-1520639888713-7851133b1ed0"), tag:"new"},
+  {brand:"Boots",         name:"Rugged lace-up hiking boots",         cat:"boots",    gender:"men",   store:"schuh",  img:U("photo-1520639888713-7851133b1ed0"), tag:"new"},
   {brand:"Clarks",        name:"Leather Chelsea boots",            cat:"boots",    gender:"men",   store:"clarks", img:U("photo-1638247025967-b4e38f787b76"), tag:""},
-  {brand:"UGG",           name:"Cosy sheepskin-style boots",       cat:"boots",    gender:"women", store:"asos",   img:U("photo-1605812860427-4024433a70fd"), tag:"sale"},
+  {brand:"Timberland",    name:"Classic wheat work boots",         cat:"boots",    gender:"women", store:"asos",   img:U("photo-1605812860427-4024433a70fd"), tag:"sale"},
   {brand:"OFFICE",        name:"Pointed block-heel courts",        cat:"heels",    gender:"women", store:"office", img:U("photo-1543163521-1bf539c55dd2"), tag:"new"},
   {brand:"ASOS Design",   name:"Strappy party heels",              cat:"heels",    gender:"women", store:"asos",   img:U("photo-1515347619252-60a4bf4fff4f"), tag:""},
-  {brand:"Birkenstock",   name:"Two-strap cork sandals",           cat:"sandals",  gender:"women", store:"schuh",  img:U("photo-1603487742131-4160ec999306"), tag:""},
-  {brand:"Clarks",        name:"Colourful kids' everyday trainers", cat:"kids",     gender:"kids",  store:"clarks", img:U("photo-1560769629-975ec94e6a86"), tag:""},
+  {brand:"Sandals",       name:"Two-strap cork footbed sandals",           cat:"sandals",  gender:"women", store:"schuh",  img:U("photo-1603487742131-4160ec999306"), tag:""},
+  {brand:"Kids",          name:"Colourful chunky trainers", cat:"kids",     gender:"kids",  store:"clarks", img:U("photo-1560769629-975ec94e6a86"), tag:""},
   {brand:"Clarks",        name:"Smart leather loafers",            cat:"shoes",    gender:"men",   store:"clarks", img:U("photo-1614252235316-8c857d38b5f4"), tag:"sale"},
   {brand:"Nike",          name:"Lightweight kids' trainers",       cat:"kids",     gender:"kids",  store:"jd",     img:U("photo-1600185365483-26d7a4cc7519"), tag:"new"}
 ];
@@ -289,7 +289,7 @@ const CATS = [
   {k:"shoes",label:"Shoes",img:U("photo-1614252235316-8c857d38b5f4")},
   {k:"kids",label:"Kids",img:U("photo-1560769629-975ec94e6a86")}
 ];
-const BRANDS = ["Nike","Adidas","New Balance","Converse","Vans","Dr. Martens","Timberland","Clarks"];
+const BRANDS = ["Nike","New Balance","Converse","Vans","Dr. Martens","Timberland","Clarks","OFFICE"];
 
 /* ---------- helpers ---------- */
 function affLink(storeKey, productUrl){
