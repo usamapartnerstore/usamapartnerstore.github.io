@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All Brands | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap">
+  <div class="crumbs"><a href="index.html">Home</a> / Brands</div>
+  <h1 class="page-title">Brand directory</h1>
+  <div class="chips" id="letters" style="margin-bottom:24px"></div>
+  <div id="list"></div>
+</main>
+<script type="module">
+import { renderShell, getBrands, esc, $ } from "./assets/app.js";
+await renderShell();
+const brands = [...await getBrands()].sort((a, b) => a.name.localeCompare(b.name));
+const groups = {};
+brands.forEach(b => { const L = /[a-z]/i.test(b.name[0]) ? b.name[0].toUpperCase() : "#"; (groups[L] ||= []).push(b); });
+const letters = Object.keys(groups).sort();
+$("#letters").innerHTML = letters.map(l => `<a class="chip" href="#L-${l}">${l}</a>`).join("");
+$("#list").innerHTML = letters.map(l => `<section class="blk" id="L-${l}"><div class="sec-h"><h2>${l}</h2></div>
+  <div class="brandgrid">${groups[l].map(b => `<a href="shop.html?brand=${b.slug}">${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="${esc(b.name)}">` : esc(b.name)}</a>`).join("")}</div></section>`).join("") || `<div class="empty-state"><h3>No brands yet</h3></div>`;
+</script>
+</body>
+</html>
