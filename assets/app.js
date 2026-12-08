@@ -22,36 +22,38 @@ export const PLACEHOLDER = "data:image/svg+xml," + encodeURIComponent(`<svg xmln
 export const img = (src) => esc(src || PLACEHOLDER);
 export const errMsg = (e) => (e?.message || String(e || "Something went wrong")).replace(/^.*?ERROR:\s*/, "");
 
-/* ---------- settings (cached for 5 minutes) ---------- */
+/* ---------- settings, brands & categories (shown instantly from cache, refreshed in the background) ---------- */
+const CACHE_MS = 5 * 60 * 1000;
+function cached(key) { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } }
+async function loadCached(key, fetcher, fallback, fresh = false) {
+  const c = cached(key);
+  const refresh = async () => {
+    if (!sb) return fallback;
+    const v = await fetcher();
+    if (v == null) return c?.v ?? fallback;
+    try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch {}
+    return v;
+  };
+  if (c && !fresh) { if (Date.now() - c.t > CACHE_MS) refresh().catch(() => {}); return c.v; }
+  return refresh();
+}
 let _settings = null;
-export async function getSettings() {
-  if (_settings) return _settings;
-  const cached = JSON.parse(sessionStorage.getItem("ss_settings") || "null");
-  if (cached && Date.now() - cached.t < 300000) return (_settings = cached.v);
-  const fallback = { store_name: "SoleStreet", currency: "USD", currency_symbol: "$", shipping_flat: 0, free_shipping_threshold: 0, tax_rate: 0, tax_inclusive: true, tax_label: "Tax" };
-  if (!sb) return (_settings = fallback);
-  const { data } = await sb.from("settings").select("*").eq("id", 1).maybeSingle();
-  _settings = data || fallback;
-  sessionStorage.setItem("ss_settings", JSON.stringify({ t: Date.now(), v: _settings }));
+const SETTINGS_FALLBACK = { store_name: "SoleStreet", currency: "USD", currency_symbol: "$", shipping_flat: 0, free_shipping_threshold: 0, tax_rate: 0, tax_inclusive: true, tax_label: "Tax" };
+export async function getSettings(fresh = false) {
+  if (_settings && !fresh) return _settings;
+  _settings = await loadCached("ss_settings_v2", async () => (await sb.from("settings").select("*").eq("id", 1).maybeSingle()).data, SETTINGS_FALLBACK, fresh);
   return _settings;
 }
 export function money(n, s = _settings) {
   const sym = s?.currency_symbol ?? "$";
   return sym + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-
 let _brands = null, _cats = null;
 export async function getBrands() {
-  if (_brands) return _brands;
-  if (!sb) return (_brands = []);
-  const { data } = await sb.from("brands").select("*").eq("is_active", true).order("sort").order("name");
-  return (_brands = data || []);
+  return _brands ||= await loadCached("ss_brands_v2", async () => (await sb.from("brands").select("*").eq("is_active", true).order("sort").order("name")).data, []);
 }
 export async function getCategories() {
-  if (_cats) return _cats;
-  if (!sb) return (_cats = []);
-  const { data } = await sb.from("categories").select("*").eq("is_active", true).order("sort").order("name");
-  return (_cats = data || []);
+  return _cats ||= await loadCached("ss_cats_v2", async () => (await sb.from("categories").select("*").eq("is_active", true).order("sort").order("name")).data, []);
 }
 
 /* ---------- totals (display only - the server recalculates everything at checkout) ---------- */
