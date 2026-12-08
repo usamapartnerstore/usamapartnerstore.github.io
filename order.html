@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your Order | SoleStreet</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111'/%3E%3Ctext x='32' y='43' font-size='30' text-anchor='middle' fill='%23fff' font-family='Arial' font-weight='700'%3ESS%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<main class="wrap" style="max-width:900px"><div id="o"><div class="spinner"></div></div></main>
+<script type="module">
+import { sb, FN_URL, renderShell, money, esc, $, param, img, PLACEHOLDER } from "./assets/app.js";
+import { SUPABASE_KEY } from "./assets/config.js";
+const s = await renderShell();
+const id = param("id"), tok = param("t");
+const LABEL = { pending: "Pending", paid: "Paid", processing: "Processing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", refunded: "Refunded" };
+const PAY = { unpaid: "Not paid yet", pending: "Awaiting payment", paid: "Paid", failed: "Payment failed", refunded: "Refunded" };
+
+function trackForm(msg = "") {
+  $("#o").innerHTML = `<div class="auth"><h1 class="page-title">Track your order</h1>${msg ? `<div class="alert err">${esc(msg)}</div>` : ""}
+    <form id="tf"><label class="f"><span>Order number</span><input class="in" name="n" placeholder="e.g. SS1001" required></label>
+    <label class="f"><span>Email used for the order</span><input class="in" name="e" type="email" required></label>
+    <button class="btn block">Find my order</button></form>
+    <p class="small muted" style="margin-top:14px">Have an account? <a href="account.html"><u>Sign in</u></a> to see all your orders.</p></div>`;
+  $("#tf").onsubmit = async (e) => {
+    e.preventDefault();
+    const { data } = await sb.rpc("track_order", { p_order_number: e.target.n.value, p_email: e.target.e.value });
+    data ? show(data) : trackForm("We couldn't find an order with those details.");
+  };
+}
+
+function show(o, opts = {}) {
+  const steps = ["pending", "paid", "processing", "shipped", "delivered"];
+  const cur = steps.indexOf(o.status);
+  const canPay = o.payment_method === "card" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
+  let head = "";
+  if (param("new") || (param("paid") && o.payment_status === "paid")) head = `<div class="alert ok"><b>Thank you, ${esc(o.full_name.split(" ")[0])}!</b> Your order has been placed. ${o.payment_method === "cod" ? "Please have the cash ready when it is delivered." : ""} A confirmation has been sent to ${esc(o.email)} if email is enabled for this store.</div>`;
+  else if (param("paid") && o.payment_status !== "paid") head = `<div class="alert info" id="confirming">We're confirming your payment with the bank… this page will update automatically.</div>`;
+  if (param("cancelled") && o.payment_status !== "paid") head = `<div class="alert info">Payment was not completed. Your order is saved - you can try paying again below.</div>`;
+  if (param("payerror") && o.payment_status !== "paid") head = `<div class="alert err">${esc(param("payerror"))}</div>`;
+
+  $("#o").innerHTML = `${head}
+  <h1 class="page-title" style="margin-bottom:6px">Order ${esc(o.order_number)}</h1>
+  <p class="muted">Placed ${new Date(o.created_at).toLocaleString()} · <span class="status-pill st-${o.status}">${LABEL[o.status] || o.status}</span> <span class="status-pill st-${o.payment_status}">${PAY[o.payment_status] || o.payment_status}</span></p>
+  ${canPay ? `<div class="box" style="margin-top:16px"><b>Payment needed</b><p class="small muted">Complete your card payment to confirm this order.</p><button class="btn red" id="pay" style="margin-top:10px">Pay ${money(o.total)} now</button><div id="payerr"></div></div>` : ""}
+  ${!["cancelled", "refunded"].includes(o.status) ? `<div class="chips" style="margin:20px 0">${steps.filter(x => !(x === "paid" && o.payment_method === "cod")).map(x => `<span class="chip ${steps.indexOf(x) <= cur ? "on" : ""}">${LABEL[x]}</span>`).join("")}</div>` : ""}
+  ${o.tracking_number ? `<div class="box"><b>Tracking:</b> ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)} ${o.tracking_url ? `<a class="btn sm" style="margin-left:10px" href="${esc(o.tracking_url)}" target="_blank" rel="noopener">Track parcel</a>` : ""}</div>` : ""}
+  <div class="cartwrap" style="grid-template-columns:1fr 320px;margin-top:20px">
+    <div>
+      ${o.items.map(i => `<div class="line"><img src="${img(i.image)}" alt="" onerror="this.src='${PLACEHOLDER}'"><div><div class="small up"><b>${esc(i.brand || "")}</b></div><div class="t">${esc(i.title)}</div><div class="meta">${[i.color, i.size && "Size " + i.size].filter(Boolean).map(esc).join(" · ")} · Qty ${i.quantity}</div></div><div class="price">${money(i.line_total)}</div></div>`).join("")}
+      <h3 style="margin:24px 0 6px;text-transform:uppercase;font-size:16px">Order updates</h3>
+      <div class="timeline">${o.events.slice().reverse().map(e => `<div><b>${esc(e.message || e.kind)}</b><br><span class="small muted">${new Date(e.created_at).toLocaleString()}</span></div>`).join("")}</div>
+    </div>
+    <aside class="summary">
+      <h3>Summary</h3>
+      <div class="r"><span>Subtotal</span><span>${money(o.subtotal)}</span></div>
+      ${Number(o.discount) ? `<div class="r"><span>Discount${o.coupon_code ? " (" + esc(o.coupon_code) + ")" : ""}</span><span>−${money(o.discount)}</span></div>` : ""}
+      <div class="r"><span>Shipping</span><span>${Number(o.shipping_fee) ? money(o.shipping_fee) : "Free"}</span></div>
+      ${Number(o.tax) && !o.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(o.tax)}</span></div>` : ""}
+      <div class="r tot"><span>Total</span><span>${money(o.total)}</span></div>
+      <p class="small" style="margin-top:12px"><b>Payment:</b> ${o.payment_method === "cod" ? "Cash on Delivery" : "Card"}</p>
+      <p class="small" style="margin-top:12px"><b>Delivering to:</b><br>${esc(o.full_name)}<br>${esc(o.address_line1)}${o.address_line2 ? "<br>" + esc(o.address_line2) : ""}<br>${esc(o.city)}${o.state ? ", " + esc(o.state) : ""} ${esc(o.postal_code)}<br>${esc(o.country)}<br>${esc(o.phone)}</p>
+    </aside>
+  </div>
+  <p style="margin:10px 0 60px"><a class="btn outline" href="shop.html">Continue shopping</a></p>`;
+
+  $("#pay")?.addEventListener("click", async () => {
+    $("#pay").disabled = true; $("#pay").textContent = "Opening secure payment…";
+    const r = await fetch(`${FN_URL}/create-checkout`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY }, body: JSON.stringify({ order_id: id, access_token: tok }) });
+    const j = await r.json();
+    if (j.url) location.href = j.url;
+    else { $("#payerr").innerHTML = `<div class="alert err">${esc(j.error || "Payment could not be started")}</div>`; $("#pay").disabled = false; $("#pay").textContent = "Try again"; }
+  });
+  if (opts.poll) return;
+  if (param("paid") && o.payment_status !== "paid") pollPaid(0);
+}
+
+async function pollPaid(n) {
+  if (n > 20) { const c = $("#confirming"); if (c) c.textContent = "Your payment is still being confirmed. You'll receive an email once it's done - you can also refresh this page later."; return; }
+  await new Promise(r => setTimeout(r, 3000));
+  const { data } = await sb.rpc("get_order", { p_id: id, p_token: tok });
+  if (data?.payment_status === "paid") show(data, { poll: true }); else pollPaid(n + 1);
+}
+
+if (!sb) $("#o").innerHTML = `<div class="empty-state"><h3>Store is being set up</h3></div>`;
+else if (id && tok) {
+  const { data } = await sb.rpc("get_order", { p_id: id, p_token: tok });
+  data ? show(data) : trackForm("Order not found.");
+} else trackForm();
+</script>
+</body>
+</html>
