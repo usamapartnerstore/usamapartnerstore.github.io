@@ -22,7 +22,7 @@ const COUNTRIES = CODES.map(c => dn.of(c)).sort();
 
 const lines = (await refreshCart()).filter(l => !l.unavailable);
 if (!lines.length) { $("#co").innerHTML = `<div class="empty-state"><h3>Your bag is empty</h3><p style="margin-top:14px"><a class="btn" href="shop.html">Start shopping</a></p></div>`; }
-else if (!s.card_enabled && !s.cod_enabled) { $("#co").innerHTML = `<div class="alert info">We're not taking orders just yet - checkout will open very soon. Your bag has been saved.</div>`; }
+else if (!s.card_enabled && !s.cod_enabled && !s.paypal_enabled) { $("#co").innerHTML = `<div class="alert info">We're not taking orders just yet - checkout will open very soon. Your bag has been saved.</div>`; }
 else await build();
 
 async function build() {
@@ -44,6 +44,7 @@ async function build() {
   }
   const t = calcTotals(subtotal, coupon?.discount || 0, s);
   const methods = [
+    s.paypal_enabled && { v: "paypal", t: "PayPal or Debit / Credit card", d: "Pay with your PayPal account, or with any Visa, Mastercard, Amex or Discover card through PayPal - no PayPal account needed." },
     s.card_enabled && { v: "card", t: "Credit / debit card", d: "Pay securely with Stripe. You'll be taken to a secure payment page." },
     s.cod_enabled && { v: "cod", t: "Cash on Delivery", d: "Pay in cash when your order arrives." },
   ].filter(Boolean);
@@ -104,6 +105,11 @@ async function build() {
     try {
       const { data, error } = await sb.rpc("place_order", { p: payload });
       if (error) throw error;
+      if (data.payment_method === "paypal") {
+        clearCart();
+        location.href = `order.html?id=${data.id}&t=${data.access_token}&pay=1`;
+        return;
+      }
       if (data.payment_method === "card") {
         btn.textContent = "Redirecting to secure payment…";
         const r = await fetch(`${FN_URL}/create-checkout`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
