@@ -9,7 +9,7 @@
 <body>
 <main class="wrap" style="max-width:900px"><div id="o"><div class="spinner"></div></div></main>
 <script type="module">
-import { sb, FN_URL, renderShell, money, esc, $, param, img, PLACEHOLDER } from "./assets/app.js";
+import { sb, FN_URL, renderShell, getSettings, money, esc, $, param, img, PLACEHOLDER } from "./assets/app.js";
 import { SUPABASE_KEY } from "./assets/config.js";
 const s = await renderShell();
 const id = param("id"), tok = param("t");
@@ -33,17 +33,20 @@ function show(o, opts = {}) {
   const steps = ["pending", "paid", "processing", "shipped", "delivered"];
   const cur = steps.indexOf(o.status);
   const canPay = o.payment_method === "card" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
+  const canPayPal = o.payment_method === "paypal" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
   let head = "";
   if (param("new") || (param("paid") && o.payment_status === "paid")) head = `<div class="alert ok"><b>Thank you, ${esc(o.full_name.split(" ")[0])}!</b> Your order has been placed. ${o.payment_method === "cod" ? "Please have the cash ready when it is delivered." : ""} A confirmation has been sent to ${esc(o.email)} if email is enabled for this store.</div>`;
   else if (param("paid") && o.payment_status !== "paid") head = `<div class="alert info" id="confirming">We're confirming your payment with the bank… this page will update automatically.</div>`;
   if (param("cancelled") && o.payment_status !== "paid") head = `<div class="alert info">Payment was not completed. Your order is saved - you can try paying again below.</div>`;
+  if (param("pay") && canPayPal) head = `<div class="alert info">Your order <b>${esc(o.order_number)}</b> is saved. Complete your payment below to confirm it.</div>`;
   if (param("payerror") && o.payment_status !== "paid") head = `<div class="alert err">${esc(param("payerror"))}</div>`;
 
   $("#o").innerHTML = `${head}
   <h1 class="page-title" style="margin-bottom:6px">Order ${esc(o.order_number)}</h1>
   <p class="muted">Placed ${new Date(o.created_at).toLocaleString()} · <span class="status-pill st-${o.status}">${LABEL[o.status] || o.status}</span> <span class="status-pill st-${o.payment_status}">${PAY[o.payment_status] || o.payment_status}</span></p>
   ${canPay ? `<div class="box" style="margin-top:16px"><b>Payment needed</b><p class="small muted">Complete your card payment to confirm this order.</p><button class="btn red" id="pay" style="margin-top:10px">Pay ${money(o.total)} now</button><div id="payerr"></div></div>` : ""}
-  ${!["cancelled", "refunded"].includes(o.status) ? `<div class="chips" style="margin:20px 0">${steps.filter(x => !(x === "paid" && o.payment_method === "cod")).map(x => `<span class="chip ${steps.indexOf(x) <= cur ? "on" : ""}">${LABEL[x]}</span>`).join("")}</div>` : ""}
+  ${canPayPal ? `<div class="box" style="margin-top:16px"><b>Pay ${money(o.total)} to confirm your order</b><p class="small muted">Pay securely with PayPal, or choose <b>Debit or Credit Card</b> - no PayPal account needed.</p><div id="ppbtns" style="margin-top:12px;max-width:440px;min-height:50px"><div class="spinner"></div></div><div id="payerr"></div></div>` : ""}
+${!["cancelled", "refunded"].includes(o.status) ? `<div class="chips" style="margin:20px 0">${steps.filter(x => !(x === "paid" && o.payment_method === "cod")).map(x => `<span class="chip ${steps.indexOf(x) <= cur ? "on" : ""}">${LABEL[x]}</span>`).join("")}</div>` : ""}
   ${o.tracking_number ? `<div class="box"><b>Tracking:</b> ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)} ${o.tracking_url ? `<a class="btn sm" style="margin-left:10px" href="${esc(o.tracking_url)}" target="_blank" rel="noopener">Track parcel</a>` : ""}</div>` : ""}
   <div class="cartwrap" style="grid-template-columns:1fr 320px;margin-top:20px">
     <div>
@@ -58,7 +61,7 @@ function show(o, opts = {}) {
       <div class="r"><span>Shipping</span><span>${Number(o.shipping_fee) ? money(o.shipping_fee) : "Free"}</span></div>
       ${Number(o.tax) && !o.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(o.tax)}</span></div>` : ""}
       <div class="r tot"><span>Total</span><span>${money(o.total)}</span></div>
-      <p class="small" style="margin-top:12px"><b>Payment:</b> ${o.payment_method === "cod" ? "Cash on Delivery" : "Card"}</p>
+      <p class="small" style="margin-top:12px"><b>Payment:</b> ${o.payment_method === "cod" ? "Cash on Delivery" : o.payment_method === "paypal" ? "PayPal / Card" : "Card"}</p>
       <p class="small" style="margin-top:12px"><b>Delivering to:</b><br>${esc(o.full_name)}<br>${esc(o.address_line1)}${o.address_line2 ? "<br>" + esc(o.address_line2) : ""}<br>${esc(o.city)}${o.state ? ", " + esc(o.state) : ""} ${esc(o.postal_code)}<br>${esc(o.country)}<br>${esc(o.phone)}</p>
     </aside>
   </div>
@@ -71,8 +74,66 @@ function show(o, opts = {}) {
     if (j.url) location.href = j.url;
     else { $("#payerr").innerHTML = `<div class="alert err">${esc(j.error || "Payment could not be started")}</div>`; $("#pay").disabled = false; $("#pay").textContent = "Try again"; }
   });
+  if (canPayPal) renderPayPal(o);
   if (opts.poll) return;
   if (param("paid") && o.payment_status !== "paid") pollPaid(0);
+}
+
+async function loadPayPalSdk(clientId, currency) {
+  if (window.paypal) return window.paypal;
+  await new Promise((ok, bad) => {
+    const sc = document.createElement("script");
+    sc.src = "https://www.paypal.com/sdk/js?" + new URLSearchParams({ "client-id": clientId, currency: String(currency || "USD").toUpperCase(), intent: "capture", components: "buttons", "enable-funding": "card" });
+    sc.onload = ok;
+    sc.onerror = () => bad(new Error("PayPal could not be loaded. Please check your connection and refresh the page."));
+    document.head.appendChild(sc);
+  });
+  return window.paypal;
+}
+
+async function ppCall(action, extra = {}) {
+  const r = await fetch(`${FN_URL}/paypal-order`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+    body: JSON.stringify({ action, order_id: id, access_token: tok, ...extra }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error || "Payment error"); e.code = j.code; throw e; }
+  return j;
+}
+
+// PayPal Smart Buttons: "PayPal" + "Debit or Credit Card" (no PayPal account needed). Money goes to the store's PayPal account.
+async function renderPayPal(o) {
+  const box = $("#ppbtns");
+  const err = (m) => { $("#payerr").innerHTML = m ? `<div class="alert err" style="margin-top:10px">${esc(m)}</div>` : ""; };
+  const st = await getSettings(true);
+  const clientId = st.paypal_mode === "live" ? st.paypal_client_id_live : st.paypal_client_id_test;
+  if (!st.paypal_enabled || !clientId) { box.innerHTML = ""; return err("PayPal is not available right now. Please contact us to complete your order."); }
+  try {
+    const paypal = await loadPayPalSdk(clientId, o.currency);
+    box.innerHTML = "";
+    let lastErr = "";
+    await paypal.Buttons({
+      style: { layout: "vertical", color: "gold", shape: "rect", label: "pay", height: 48 },
+      createOrder: async () => {
+        err(""); lastErr = "";
+        try { return (await ppCall("create")).id; }
+        catch (e) { lastErr = e.message; err(e.message); throw e; }
+      },
+      onApprove: async (data, actions) => {
+        box.style.opacity = ".5";
+        try {
+          const j = await ppCall("capture", { paypal_order_id: data.orderID });
+          if (j.status === "paid") { location.href = `order.html?id=${id}&t=${tok}&paid=1`; return; }
+          box.innerHTML = "";
+          $("#payerr").innerHTML = `<div class="alert info" style="margin-top:10px">Your payment is being reviewed by PayPal. We'll email you as soon as it is confirmed.</div>`;
+        } catch (e) {
+          box.style.opacity = "";
+          if (e.code === "INSTRUMENT_DECLINED") { err("Your card or PayPal funding source was declined. Please try another one."); return actions.restart(); }
+          err(e.message);
+        }
+      },
+      onCancel: () => err("Payment was cancelled. You can try again whenever you're ready."),
+      onError: () => { if (!lastErr) err("Payment could not be completed. Please try again."); },
+    }).render("#ppbtns");
+  } catch (e) { box.innerHTML = ""; err(e.message); }
 }
 
 async function pollPaid(n) {
