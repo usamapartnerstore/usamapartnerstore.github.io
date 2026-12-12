@@ -106,7 +106,7 @@ VIEWS.dashboard = async (v) => {
   const low = await must(sb.from("products").select("id,title,stock,images").eq("track_stock", true).lte("stock", S.low_stock_threshold).order("stock").limit(8));
   const card = (l, val, cls = "", href = "") => `<a class="stat ${cls}" ${href ? `href="${href}"` : ""}><div class="v">${val}</div><div class="l">${l}</div></a>`;
   const setup = [];
-  if (!S.card_enabled && !S.cod_enabled) setup.push(`No payment method is switched on yet - customers cannot check out. <a href="#payments"><u>Set up payments</u></a>`);
+  if (!S.card_enabled && !S.cod_enabled && !S.paypal_enabled) setup.push(`No payment method is switched on yet - customers cannot check out. <a href="#payments"><u>Set up payments</u></a>`);
   if (!st.published_products) setup.push(`No published products yet. <a href="#product/new"><u>Add your first product</u></a> or <a href="#import"><u>import a CSV</u></a>.`);
   if (S.card_enabled && S.payment_mode === "test") setup.push(`Card payments are in <b>TEST</b> mode. Switch to live in <a href="#payments"><u>Payments</u></a> once your Stripe account is approved.`);
   v.innerHTML = `<h1>Dashboard</h1>
@@ -708,6 +708,19 @@ VIEWS.payments = async (v) => {
     <label class="f"><span>Card fee fixed amount</span><input class="in" name="payment_fee_fixed" type="number" step="0.01" value="${esc(S.payment_fee_fixed)}"></label></div>
     <button class="btn">Save payment methods</button></form>
     <p class="small muted" style="margin-top:10px">Current status: card payments ${S.card_enabled ? `<b>ON</b> in <b>${S.payment_mode.toUpperCase()}</b> mode` : "<b>OFF</b>"}${S.card_enabled && !(S.payment_mode === "live" ? liveReady : testReady) ? ` - <span style="color:var(--accent)">keys missing, card checkout will fail until they are added</span>` : ""}.</p></div>
+<div class="panel" id="pp"><h3>PayPal + Debit / Credit cards (money goes to your PayPal)</h3><form id="ppf">
+<label class="check"><input type="checkbox" name="paypal_enabled" ${S.paypal_enabled ? "checked" : ""}> <b>Accept PayPal and Debit / Credit cards through PayPal</b> - customers can pay with a PayPal account or with any card (no PayPal account needed)</label>
+<div class="row2" style="margin-top:10px"><label class="f"><span>PayPal mode</span><select class="in" name="paypal_mode"><option value="test" ${S.paypal_mode !== "live" ? "selected" : ""}>Sandbox / test (no real money)</option><option value="live" ${S.paypal_mode === "live" ? "selected" : ""}>Live (real payments)</option></select></label><div></div></div>
+<div class="g2">${["test", "live"].map((m) => `<div><h4 style="margin:6px 0">${m === "live" ? "Live" : "Sandbox"} app keys</h4>
+<label class="f"><span>Client ID</span><input class="in" name="cid_${m}" value="${esc(S["paypal_client_id_" + m] || "")}" autocomplete="off"></label>
+<label class="f"><span>Secret ${st("paypal_secret_" + m)}</span><input class="in" name="sec_${m}" type="password" autocomplete="off" placeholder="leave empty to keep"></label></div>`).join("")}</div>
+<button class="btn">Save PayPal settings</button></form>
+<p class="small muted" style="margin-top:10px">Current status: PayPal ${S.paypal_enabled ? `<b>ON</b> in <b>${S.paypal_mode === "live" ? "LIVE" : "SANDBOX"}</b> mode` : "<b>OFF</b>"}.</p>
+<ol style="padding-left:18px;font-size:14px;line-height:1.9;margin-top:8px">
+<li>Log in at <a href="https://developer.paypal.com/dashboard/applications" target="_blank"><u>developer.paypal.com</u></a> with your PayPal <b>Business</b> account (the account that should receive the money).</li>
+<li>Apps &amp; Credentials → <b>Sandbox</b> → Create App → copy the Client ID and Secret into the Sandbox boxes, turn PayPal on in Sandbox mode and place a test order with a sandbox buyer account.</li>
+<li>Switch the toggle to <b>Live</b> → Create App → copy the live Client ID and Secret into the Live boxes → set PayPal mode to Live.</li>
+<li>Deploy the Edge Function <code>paypal-order</code> (see SETUP.md) with "Verify JWT" OFF.</li></ol></div>
   <div class="g2">
   ${["test", "live"].map((m) => `<div class="panel"><h3>Stripe ${m} keys</h3><form data-keys="${m}">
     <label class="f"><span>Publishable key (pk_${m}_…)</span><input class="in" name="pk" value="${esc(S["stripe_publishable_key_" + m] || "")}" autocomplete="off"></label>
@@ -724,6 +737,16 @@ VIEWS.payments = async (v) => {
     <li>When Stripe activates your account, repeat steps 2-5 in live mode, enter the live keys, then switch Mode to Live.</li></ol>
     <p class="small muted">Secret keys are stored in a locked database table that the website and the API cannot read; only the payment server functions use them. Card numbers never touch this store - customers pay on Stripe's secure page.</p></div>`;
   $("#cpwh").onclick = () => { navigator.clipboard.writeText(wh); toast("Webhook URL copied"); };
+$("#ppf").onsubmit = (e) => { e.preventDefault(); const f = e.target; guard(async () => {
+const up = { paypal_mode: f.paypal_mode.value === "live" ? "live" : "test", paypal_client_id_test: f.cid_test.value.trim() || null, paypal_client_id_live: f.cid_live.value.trim() || null };
+for (const m of ["test", "live"]) { const sv = f["sec_" + m].value.trim(); if (sv) await must(sb.rpc("admin_set_secret", { p_key: "paypal_secret_" + m, p_value: sv })); }
+const sec2 = Object.fromEntries((await must(sb.rpc("admin_secret_status"))).map((x) => [x.key, x]));
+const md = up.paypal_mode;
+up.paypal_enabled = f.paypal_enabled.checked;
+if (up.paypal_enabled && (!up["paypal_client_id_" + md] || !sec2["paypal_secret_" + md]?.is_set)) throw new Error(`Add the PayPal ${md === "live" ? "Live" : "Sandbox"} Client ID and Secret before turning PayPal on in that mode`);
+await must(sb.from("settings").update(up).eq("id", 1));
+toast("PayPal settings saved"); route();
+}, f.querySelector("button")); };
   $("#pm").onsubmit = (e) => { e.preventDefault(); const f = e.target; guard(async () => {
     if (f.payment_mode.value === "live" && !liveReady) throw new Error("Add all live keys before switching to live mode");
     await must(sb.from("settings").update({ card_enabled: f.card_enabled.checked, cod_enabled: f.cod_enabled.checked, payment_provider: f.payment_provider.value,
