@@ -37,3 +37,15 @@
 - Secret keys ek locked table mein hain jo website/API se parhi nahi ja sakti.
 - Row Level Security: customer sirf apna data dekh sakta hai; supplier costs sirf admin ko dikhti hain.
 - Supplier ko order "bhej diya" tab hi mark hota hai jab aap supplier ka order number daalein.
+
+
+## PayPal + Debit/Credit card (paisa seedha aapke PayPal mein)
+Customer checkout par **"PayPal or Debit / Credit card"** chunta hai → order page par PayPal ke buttons aate hain: **PayPal** (PayPal account se) aur **Debit or Credit Card** (bina PayPal account ke, koi bhi Visa / Mastercard / Amex). Saara paisa aapke PayPal Business account mein aata hai.
+
+1. **Database update** — Supabase → SQL Editor → `supabase/schema.sql` ki poori file dobara paste karke **Run** karein (safe hai, purana data nahi mitata; PayPal ke columns aur rules add ho jate hain).
+2. **Edge Function** — Edge Functions → Deploy new function → "Via Editor" → naam `paypal-order` → `supabase/functions/paypal-order/index.ts` ka code paste → Deploy → function settings mein **"Verify JWT" OFF**.
+3. **PayPal keys** — developer.paypal.com par apne PayPal **Business** account se login → Apps & Credentials → **Sandbox** → Create App → Client ID aur Secret copy karein.
+4. **Admin → Payments → PayPal** — Sandbox Client ID + Secret paste → mode "Sandbox" → "Accept PayPal…" tick → Save. Ek test order lagayein (sandbox buyer account se) aur Orders mein "Paid" check karein.
+5. **Live** — developer.paypal.com par toggle **Live** → Create App → live Client ID + Secret Admin mein Live boxes mein daalein → mode **Live** → Save. Ab asli payments aapke PayPal balance mein aayengi.
+
+Security: PayPal ka Secret locked table mein rehta hai (website use nahi parh sakti). Order sirf tab "Paid" hota hai jab server PayPal se capture confirm kar le aur amount order total se match ho. Refund PayPal se karein, phir Admin mein order ka Payment status "Refunded" kar dein.
