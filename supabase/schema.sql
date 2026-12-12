@@ -110,6 +110,13 @@ create table if not exists public.settings (
   updated_at timestamptz not null default now()
 );
 insert into public.settings (id) values (1) on conflict (id) do nothing;
+-- PayPal (PayPal account + Debit/Credit card through PayPal). Money goes to the store's PayPal business account.
+alter table public.settings add column if not exists paypal_enabled boolean not null default false;
+alter table public.settings add column if not exists paypal_mode text not null default 'test';
+alter table public.settings add column if not exists paypal_client_id_test text;
+alter table public.settings add column if not exists paypal_client_id_live text;
+alter table public.settings drop constraint if exists settings_paypal_mode_check;
+alter table public.settings add constraint settings_paypal_mode_check check (paypal_mode in ('test','live'));
 
 create table if not exists public.secret_settings (
   key text primary key,
@@ -121,7 +128,7 @@ create or replace function public.admin_set_secret(p_key text, p_value text) ret
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'Admins only'; end if;
-  if p_key not in ('stripe_secret_test','stripe_secret_live','stripe_webhook_test','stripe_webhook_live','resend_api_key') then
+  if p_key not in ('stripe_secret_test','stripe_secret_live','stripe_webhook_test','stripe_webhook_live','resend_api_key','paypal_secret_test','paypal_secret_live') then
     raise exception 'Unknown secret';
   end if;
   if p_value is null or btrim(p_value) = '' then
@@ -142,7 +149,7 @@ begin
   select k.key, s.value is not null,
          case when s.value is null then null else '••••' || right(s.value, 4) end,
          s.updated_at
-  from unnest(array['stripe_secret_test','stripe_secret_live','stripe_webhook_test','stripe_webhook_live','resend_api_key']) as k(key)
+  from unnest(array['stripe_secret_test','stripe_secret_live','stripe_webhook_test','stripe_webhook_live','resend_api_key','paypal_secret_test','paypal_secret_live']) as k(key)
   left join public.secret_settings s on s.key = k.key;
 end $$;
 
@@ -326,7 +333,7 @@ create table if not exists public.orders (
   tax_inclusive boolean not null default true,
   total numeric(10,2) not null,
   coupon_code text,
-  payment_method text not null check (payment_method in ('card','cod')),
+  payment_method text not null check (payment_method in ('card','cod','paypal')),
   payment_status text not null default 'unpaid' check (payment_status in ('unpaid','pending','paid','failed','refunded')),
   status text not null default 'pending' check (status in ('pending','paid','processing','shipped','delivered','cancelled','refunded')),
   payment_provider text,
@@ -353,6 +360,8 @@ create table if not exists public.orders (
 create index if not exists orders_created_idx on public.orders(created_at desc);
 create index if not exists orders_user_idx on public.orders(user_id);
 create index if not exists orders_email_idx on public.orders(lower(email));
+alter table public.orders drop constraint if exists orders_payment_method_check;
+alter table public.orders add constraint orders_payment_method_check check (payment_method in ('card','cod','paypal'));
 drop trigger if exists trg_orders_touch on public.orders;
 create trigger trg_orders_touch before update on public.orders
 for each row execute function public.touch_updated_at();
@@ -505,7 +514,8 @@ begin
 
   if v_method = 'card' and not s.card_enabled then raise exception 'Card payments are not available right now'; end if;
   if v_method = 'cod' and not s.cod_enabled then raise exception 'Cash on Delivery is not available'; end if;
-  if v_method not in ('card','cod') then raise exception 'Please choose a payment method'; end if;
+  if v_method = 'paypal' and not s.paypal_enabled then raise exception 'PayPal payments are not available right now'; end if;
+  if v_method not in ('card','cod','paypal') then raise exception 'Please choose a payment method'; end if;
 
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then raise exception 'Please enter a valid email address'; end if;
   if length(btrim(coalesce(p->>'full_name',''))) < 2 then raise exception 'Please enter your full name'; end if;
@@ -558,7 +568,7 @@ begin
     else v_tax := round(v_taxable * s.tax_rate / 100, 2); end if;
   end if;
   v_total := v_taxable + v_ship + case when s.tax_inclusive then 0 else v_tax end;
-  if v_method = 'card' and v_total < 0.5 then raise exception 'Order total is too small for card payment'; end if;
+  if v_method in ('card','paypal') and v_total < 0.5 then raise exception 'Order total is too small for online payment'; end if;
 
   insert into public.orders (user_id, email, full_name, phone, country, city, state, address_line1, address_line2, postal_code,
     customer_note, currency, subtotal, discount, shipping_fee, tax, tax_inclusive, total, coupon_code, payment_method,
@@ -567,10 +577,10 @@ begin
     nullif(btrim(coalesce(p->>'state','')), ''), btrim(p->>'address_line1'), nullif(btrim(coalesce(p->>'address_line2','')), ''),
     btrim(p->>'postal_code'), nullif(left(btrim(coalesce(p->>'note','')), 1000), ''), s.currency,
     v_subtotal, v_discount, v_ship, v_tax, s.tax_inclusive, v_total, v_code, v_method,
-    case when v_method = 'card' then 'pending' else 'unpaid' end, 'pending',
-    case when v_method = 'card' then s.payment_provider else null end,
-    case when v_method = 'card' then s.payment_mode else null end,
-    case when v_method = 'card' then round(v_total * s.payment_fee_percent / 100 + s.payment_fee_fixed, 2) else 0 end)
+    case when v_method in ('card','paypal') then 'pending' else 'unpaid' end, 'pending',
+    case when v_method = 'card' then s.payment_provider when v_method = 'paypal' then 'paypal' else null end,
+    case when v_method = 'card' then s.payment_mode when v_method = 'paypal' then s.paypal_mode else null end,
+    case when v_method in ('card','paypal') then round(v_total * s.payment_fee_percent / 100 + s.payment_fee_fixed, 2) else 0 end)
   returning * into v_order;
 
   insert into public.order_items (order_id, product_id, variant_id, title, brand, image, color, size, sku, unit_price, quantity, line_total,
@@ -602,7 +612,7 @@ begin
   if v_code is not null then update public.coupons set used_count = used_count + 1 where code = v_code; end if;
 
   insert into public.order_events (order_id, kind, message)
-  values (v_order.id, 'created', case when v_method = 'cod' then 'Order placed - Cash on Delivery' else 'Order placed - awaiting card payment' end);
+  values (v_order.id, 'created', case when v_method = 'cod' then 'Order placed - Cash on Delivery' when v_method = 'paypal' then 'Order placed - awaiting PayPal / card payment' else 'Order placed - awaiting card payment' end);
 
   if auth.uid() is not null and coalesce((p->>'save_address')::boolean, false) then
     if not exists (select 1 from public.addresses a where a.user_id = auth.uid()
@@ -697,7 +707,7 @@ begin
   select * into o from public.orders where id = p_order_id for update;
   if not found then return jsonb_build_object('ok', false, 'reason', 'order not found'); end if;
   if o.payment_status = 'paid' then return jsonb_build_object('ok', true, 'already', true); end if;
-  if o.payment_method <> 'card' then return jsonb_build_object('ok', false, 'reason', 'not a card order'); end if;
+  if o.payment_method not in ('card','paypal') then return jsonb_build_object('ok', false, 'reason', 'not an online payment order'); end if;
   if o.payment_session_id is not null and o.payment_session_id <> p_session_id then
     return jsonb_build_object('ok', false, 'reason', 'session mismatch');
   end if;
@@ -782,13 +792,15 @@ begin
   if v_status not in ('pending','paid','processing','shipped','delivered','cancelled','refunded') then raise exception 'Invalid status'; end if;
 
   -- Card payments can only be marked paid by the verified payment webhook.
-  if o.payment_method = 'card' then
-    if v_pay is distinct from o.payment_status then raise exception 'Card payment status is set automatically by the payment gateway'; end if;
+  if o.payment_method in ('card','paypal') then
+    if v_pay is distinct from o.payment_status and not (o.payment_method = 'paypal' and o.payment_status = 'paid' and v_pay = 'refunded') then
+      raise exception 'Online payment status is set automatically by the payment gateway';
+    end if;
     if o.payment_status <> 'paid' and v_status in ('paid','processing','shipped','delivered') then
       raise exception 'This card order has not been paid yet';
     end if;
-    if v_status = 'refunded' and o.payment_status <> 'refunded' then
-      raise exception 'Issue the refund in your Stripe dashboard - the order updates automatically';
+    if v_status = 'refunded' and v_pay <> 'refunded' then
+      raise exception '%', case when o.payment_method = 'paypal' then 'Refund the payment in PayPal first, then set Payment status to Refunded' else 'Issue the refund in your Stripe dashboard - the order updates automatically' end;
     end if;
   else
     if v_pay not in ('unpaid','paid','refunded') then raise exception 'Invalid payment status'; end if;
