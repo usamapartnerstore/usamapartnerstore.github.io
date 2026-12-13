@@ -242,6 +242,20 @@ section.blk{margin:48px 0}
 @keyframes spin{to{transform:rotate(360deg)}}
 .setup-note{background:#fffbe8;border-bottom:1px solid #e7d38a;padding:10px 20px;font-size:13px;text-align:center}
 
+/* offers / discount codes */
+.offers{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.offer{border:2px dashed var(--ink);padding:20px 18px;background:var(--soft);display:flex;flex-direction:column;gap:8px}
+.offer .amt{font-size:34px;font-weight:900;line-height:1;color:var(--accent);letter-spacing:-.5px}
+.offer .lbl{font-weight:700;text-transform:uppercase;font-size:14px}
+.offer .code{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto}
+.offer .code span{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;font-size:16px;background:#fff;border:1px solid var(--line);padding:6px 10px;letter-spacing:.5px}
+.offers-note{margin-top:10px}
+.offer-strip{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;background:var(--accent2);padding:10px 14px;font-size:14px;margin:0 0 18px}
+.codechip{font:inherit;font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:800;background:#fff;border:1px dashed var(--ink);padding:2px 8px;cursor:pointer}
+.codechip:hover{background:var(--ink);color:#fff}
+.summary .offer-strip{background:var(--soft);font-size:13px;margin:10px 0 0}
+.prose h3{font-size:18px;text-transform:uppercase;margin:6px 0 -6px}
+
 @media(max-width:1050px){
   .mainnav,.search{display:none}
   .burger{display:flex}
@@ -250,6 +264,7 @@ section.blk{margin:48px 0}
   .cats{grid-template-columns:repeat(4,1fr)}
   .brandgrid{grid-template-columns:repeat(3,1fr)}
   .usp{grid-template-columns:1fr 1fr}
+  .offers{grid-template-columns:1fr 1fr}
   .fcols{grid-template-columns:1fr 1fr}
   .listing{grid-template-columns:1fr}
   .filters{display:none}
@@ -264,6 +279,7 @@ section.blk{margin:48px 0}
   .gallery{grid-template-columns:1fr}.thumbs{flex-direction:row;order:2;overflow:auto}
   .row2,.row3{grid-template-columns:1fr}
   .brandgrid{grid-template-columns:repeat(2,1fr)}
+  .offers{grid-template-columns:1fr}
   .line{grid-template-columns:76px 1fr}.line img{width:76px;height:76px}.line>div:last-child{grid-column:2}
   .page-title{font-size:26px}
   .brand-banner h1{font-size:36px}
