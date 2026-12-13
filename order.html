@@ -10,7 +10,7 @@
 <main class="wrap" style="max-width:900px"><div id="o"><div class="spinner"></div></div></main>
 <script type="module">
 import { sb, FN_URL, renderShell, getSettings, money, esc, $, param, img, PLACEHOLDER } from "./assets/app.js";
-import { SUPABASE_KEY } from "./assets/config.js";
+import { SUPABASE_KEY, PAYPAL_CLIENT_ID } from "./assets/config.js";
 const s = await renderShell();
 const id = param("id"), tok = param("t");
 const LABEL = { pending: "Pending", paid: "Paid", processing: "Processing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", refunded: "Refunded" };
@@ -33,9 +33,10 @@ function show(o, opts = {}) {
   const steps = ["pending", "paid", "processing", "shipped", "delivered"];
   const cur = steps.indexOf(o.status);
   const canPay = o.payment_method === "card" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
-  const canPayPal = o.payment_method === "paypal" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
+  const reported = o.events.some((e) => e.kind === "paypal_reported");
+  const canPayPal = !reported && o.payment_method === "paypal" && ["pending", "failed", "unpaid"].includes(o.payment_status) && o.status === "pending" && tok;
   let head = "";
-  if (param("new") || (param("paid") && o.payment_status === "paid")) head = `<div class="alert ok"><b>Thank you, ${esc(o.full_name.split(" ")[0])}!</b> Your order has been placed. ${o.payment_method === "cod" ? "Please have the cash ready when it is delivered." : ""} A confirmation has been sent to ${esc(o.email)} if email is enabled for this store.</div>`;
+  if (param("new") || (param("paid") && (o.payment_status === "paid" || reported))) head = `<div class="alert ok"><b>Thank you, ${esc(o.full_name.split(" ")[0])}!</b> Your order has been placed. ${o.payment_method === "cod" ? "Please have the cash ready when it is delivered." : ""} A confirmation has been sent to ${esc(o.email)} if email is enabled for this store.</div>`;
   else if (param("paid") && o.payment_status !== "paid") head = `<div class="alert info" id="confirming">We're confirming your payment with the bank… this page will update automatically.</div>`;
   if (param("cancelled") && o.payment_status !== "paid") head = `<div class="alert info">Payment was not completed. Your order is saved - you can try paying again below.</div>`;
   if (param("pay") && canPayPal) head = `<div class="alert info">Your order <b>${esc(o.order_number)}</b> is saved. Complete your payment below to confirm it.</div>`;
@@ -76,64 +77,39 @@ ${!["cancelled", "refunded"].includes(o.status) ? `<div class="chips" style="mar
   });
   if (canPayPal) renderPayPal(o);
   if (opts.poll) return;
-  if (param("paid") && o.payment_status !== "paid") pollPaid(0);
+  if (param("paid") && o.payment_status !== "paid" && !reported) pollPaid(0);
 }
 
-async function loadPayPalSdk(clientId, currency) {
-  if (window.paypal) return window.paypal;
-  await new Promise((ok, bad) => {
-    const sc = document.createElement("script");
-    sc.src = "https://www.paypal.com/sdk/js?" + new URLSearchParams({ "client-id": clientId, currency: String(currency || "USD").toUpperCase(), intent: "capture", components: "buttons", "enable-funding": "card" });
-    sc.onload = ok;
-    sc.onerror = () => bad(new Error("PayPal could not be loaded. Please check your connection and refresh the page."));
-    document.head.appendChild(sc);
-  });
-  return window.paypal;
-}
-
-async function ppCall(action, extra = {}) {
-  const r = await fetch(`${FN_URL}/paypal-order`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
-    body: JSON.stringify({ action, order_id: id, access_token: tok, ...extra }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || "Payment error"); e.code = j.code; throw e; }
-  return j;
-}
-
-// PayPal Smart Buttons: "PayPal" + "Debit or Credit Card" (no PayPal account needed). Money goes to the store's PayPal account.
+// PayPal + Debit/Credit card buttons (same as BIATOR). Money goes straight to the PayPal account of PAYPAL_CLIENT_ID.
 async function renderPayPal(o) {
   const box = $("#ppbtns");
   const err = (m) => { $("#payerr").innerHTML = m ? `<div class="alert err" style="margin-top:10px">${esc(m)}</div>` : ""; };
-  const st = await getSettings(true);
-  const clientId = st.paypal_mode === "live" ? st.paypal_client_id_live : st.paypal_client_id_test;
-  if (!st.paypal_enabled || !clientId) { box.innerHTML = ""; return err("PayPal is not available right now. Please contact us to complete your order."); }
-  try {
-    const paypal = await loadPayPalSdk(clientId, o.currency);
-    box.innerHTML = "";
-    let lastErr = "";
-    await paypal.Buttons({
-      style: { layout: "vertical", color: "gold", shape: "rect", label: "pay", height: 48 },
-      createOrder: async () => {
-        err(""); lastErr = "";
-        try { return (await ppCall("create")).id; }
-        catch (e) { lastErr = e.message; err(e.message); throw e; }
-      },
-      onApprove: async (data, actions) => {
-        box.style.opacity = ".5";
-        try {
-          const j = await ppCall("capture", { paypal_order_id: data.orderID });
-          if (j.status === "paid") { location.href = `order.html?id=${id}&t=${tok}&paid=1`; return; }
-          box.innerHTML = "";
-          $("#payerr").innerHTML = `<div class="alert info" style="margin-top:10px">Your payment is being reviewed by PayPal. We'll email you as soon as it is confirmed.</div>`;
-        } catch (e) {
-          box.style.opacity = "";
-          if (e.code === "INSTRUMENT_DECLINED") { err("Your card or PayPal funding source was declined. Please try another one."); return actions.restart(); }
-          err(e.message);
-        }
-      },
-      onCancel: () => err("Payment was cancelled. You can try again whenever you're ready."),
-      onError: () => { if (!lastErr) err("Payment could not be completed. Please try again."); },
-    }).render("#ppbtns");
-  } catch (e) { box.innerHTML = ""; err(e.message); }
+  if (!PAYPAL_CLIENT_ID) { box.innerHTML = ""; return err("PayPal is not available right now. Please contact us to complete your order."); }
+  const cur = String(o.currency || "USD").toUpperCase();
+  const go = () => paypal.Buttons({
+    style: { layout: "vertical", shape: "pill", label: "pay" },
+    createOrder: (data, actions) => { err(""); return actions.order.create({
+      purchase_units: [{ reference_id: o.order_number, invoice_id: `${o.order_number}-${String(id).slice(0, 8)}`, custom_id: id,
+        description: o.items.map((i) => `${i.quantity} x ${i.title}${i.size ? " (size " + i.size + ")" : ""}`).join(", ").slice(0, 127) || `SoleStreet order ${o.order_number}`,
+        amount: { currency_code: cur, value: Number(o.total).toFixed(2) } }],
+      application_context: { shipping_preference: "NO_SHIPPING", brand_name: "SoleStreet" } }); },
+    onApprove: (data, actions) => actions.order.capture().then(async (cap) => {
+      box.innerHTML = `<div class="spinner"></div>`;
+      const c = cap?.purchase_units?.[0]?.payments?.captures?.[0];
+      await sb.rpc("paypal_report_payment", { p_id: id, p_token: tok, p_paypal_order: data.orderID, p_capture_id: c?.id || cap?.id || "",
+        p_status: c?.status || cap?.status || "", p_amount: Number(c?.amount?.value || 0), p_currency: c?.amount?.currency_code || cur, p_payer: cap?.payer?.email_address || null })
+        .then(({ error }) => error && console.error("payment report failed", error));
+      location.href = `order.html?id=${id}&t=${tok}&paid=1`;
+    }),
+    onCancel: () => err("Payment was cancelled. You can try again whenever you're ready."),
+    onError: () => err("Payment didn't go through. Please try again or use another card."),
+  }).render("#ppbtns").then(() => box.querySelector(".spinner")?.remove());
+  if (window.paypal) return go();
+  const sc = document.createElement("script");
+  sc.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(PAYPAL_CLIENT_ID)}&currency=${cur}&intent=capture&enable-funding=card`;
+  sc.onload = go;
+  sc.onerror = () => { box.innerHTML = ""; err("Payment could not load. Please refresh the page."); };
+  document.head.append(sc);
 }
 
 async function pollPaid(n) {
