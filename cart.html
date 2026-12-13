@@ -12,8 +12,9 @@
   <div id="cart"><div class="spinner"></div></div>
 </main>
 <script type="module">
-import { sb, renderShell, refreshCart, setQty, calcTotals, money, esc, $, $$, img, PLACEHOLDER } from "./assets/app.js";
+import { sb, renderShell, refreshCart, setQty, calcTotals, money, esc, $, $$, img, PLACEHOLDER, getOffers, offerStrip, bindCopy } from "./assets/app.js";
 const s = await renderShell();
+const offers = await getOffers();
 let coupon = JSON.parse(localStorage.getItem("ss_coupon") || "null");
 
 async function draw() {
@@ -54,7 +55,7 @@ async function draw() {
       <div class="r tot"><span>Total</span><span>${money(t.total)}</span></div>
       ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
       ${Number(s.free_shipping_threshold) > 0 && t.shipping > 0 ? `<div class="small" style="margin-top:8px">Spend ${money(s.free_shipping_threshold - (t.subtotal - t.discount))} more for free shipping.</div>` : ""}
-      ${coupon ? "" : `<form class="coupon" id="cform"><input id="ccode" placeholder="Discount code" aria-label="Discount code"><button class="btn sm">Apply</button></form><div id="cerr" class="small" style="color:var(--accent)"></div>`}
+      ${coupon ? "" : `<form class="coupon" id="cform"><input id="ccode" placeholder="Discount code" aria-label="Discount code"><button class="btn sm">Apply</button></form><div id="cerr" class="small" style="color:var(--accent)"></div>${offerStrip(offers)}`}
       <a class="btn red block" href="checkout.html" style="margin-top:14px" ${blocked ? 'onclick="return false" disabled' : ""}>Checkout securely</a>
       ${blocked ? `<div class="small" style="color:var(--accent);margin-top:8px">Please fix the items marked above to continue.</div>` : ""}
       <a class="btn outline block" href="shop.html" style="margin-top:8px">Continue shopping</a>
@@ -64,6 +65,7 @@ async function draw() {
   $$("[data-rm]").forEach(b => b.onclick = () => { setQty(b.dataset.rm, 0); draw(); });
   // auto-correct quantities that exceed stock
   lines.forEach(l => { if (!l.unavailable && l.max != null && l.qty > l.max && l.max > 0) setQty(l.variant_id, l.max); });
+  bindCopy($("#cart"), (code) => { const i = $("#ccode"); if (i) { i.value = code; i.focus(); } });
   $("#rmc")?.addEventListener("click", () => { coupon = null; localStorage.removeItem("ss_coupon"); draw(); });
   $("#cform")?.addEventListener("submit", async e => {
     e.preventDefault();
