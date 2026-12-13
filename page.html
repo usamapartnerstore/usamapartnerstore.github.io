@@ -9,20 +9,84 @@
 <body>
 <main class="wrap"><h1 class="page-title" id="t" style="text-align:center"></h1><div class="prose" id="b"></div></main>
 <script type="module">
-import { renderShell, esc, $, param } from "./assets/app.js";
+import { renderShell, getOffers, offerAmount, money, esc, $, param } from "./assets/app.js";
 const s = await renderShell();
+const free = Number(s.free_shipping_threshold) > 0 ? `Orders of ${money(s.free_shipping_threshold)} or more (after any discount) ship free.` : "";
+const ship = Number(s.shipping_flat) > 0 ? `Standard shipping is ${money(s.shipping_flat)} per order. ${free}` : "Shipping is free on all orders.";
+const contactLine = s.support_email ? `email us at ${s.support_email}` : `use the contact details on our Contact us page`;
+const offers = param("p") === "faq" ? await getOffers() : [];
+
+const payment = `## Accepted payment methods
+We accept PayPal and debit / credit cards (Visa, Mastercard, American Express and Discover). Cards are processed by PayPal - you do not need a PayPal account to pay by card.
+
+## Currency
+All prices on this website are in ${esc(s.currency || "USD")} (${esc(s.currency_symbol || "$")}). If your card or PayPal account uses another currency, your bank or PayPal converts the amount and may charge a conversion fee.
+
+## Security
+Payments are made through PayPal's secure checkout. We never see or store your full card number or security code.
+
+## When your order is confirmed
+Your order is confirmed once your payment has been completed. You can see the status of your order at any time on the Track order page using your order number and email address.
+
+## Discount codes
+Enter one discount code per order in your bag or at checkout. The discount is taken off your order subtotal and is recalculated when you place your order. A discount can never make your total less than zero.
+
+## Refunds
+Refunds are made to the original payment method. See our Returns & refunds policy for details.`;
+
+const faq = `## How do I use a discount code?
+Add your items to your bag, then enter the code in the "Discount code" box in your bag or at checkout and press Apply. Only one code can be used per order.${offers.length ? `\n\nCurrent codes: ${offers.map(o => `${o.code} (${offerAmount(o, s)})`).join(", ")}.` : ""}
+
+## Which payment methods do you accept?
+PayPal and debit / credit cards (Visa, Mastercard, American Express and Discover), processed securely by PayPal. Prices are in ${esc(s.currency || "USD")}.
+
+## How much is shipping?
+${ship} The exact shipping cost is always shown in your bag and at checkout before you pay.
+
+## How long will delivery take?
+Delivery time depends on where you live and the item you order. See our Shipping information page for current estimates. Once your order is dispatched we add the tracking details to your order.
+
+## How do I track my order?
+Go to Track order (in the menu and footer), enter your order number and the email address you used, and you will see the latest status and tracking information.
+
+## Which sizes do you use?
+The size system is shown on each product page (for example US or UK sizes). Please check the size carefully before ordering. If you are unsure, contact us before you order.
+
+## Can I return my order?
+Yes. You can return unworn items within 30 days of delivery. Your statutory rights are not affected. See our Returns & refunds policy for how to return an item.
+
+## Can I change or cancel my order?
+Contact us as soon as possible with your order number. If your order has not been dispatched yet we will do our best to change or cancel it. You also keep your legal right to cancel - see our Returns & refunds policy.
+
+## How do I contact you?
+Please ${contactLine}, and include your order number if your question is about an order.`;
+
+const contact = [
+  s.support_email ? `## Email\n${s.support_email}` : "",
+  s.support_phone ? `## Phone\n${s.support_phone}` : "",
+  `## Questions about an order\nPlease include your order number so we can help you quickly. You can also check the status of your order at any time on our Track order page.`,
+  `## Returns\nTo start a return, contact us with your order number and the item you want to return. See our Returns & refunds policy for details.`,
+].filter(Boolean).join("\n\n");
+
 const pages = {
   about: ["About us", s.about_text],
   shipping: ["Shipping information", s.shipping_policy],
   returns: ["Returns & refunds", s.returns_policy],
   privacy: ["Privacy policy", s.privacy_policy],
   terms: ["Terms & conditions", s.terms_text],
-  contact: ["Contact us", [s.support_email && "Email: " + s.support_email, s.support_phone && "Phone: " + s.support_phone, "For questions about an existing order, please include your order number."].filter(Boolean).join("\n\n")],
+  payment: ["Payment information", payment],
+  faq: ["Frequently asked questions", faq],
+  contact: ["Contact us", contact],
 };
 const [title, body] = pages[param("p")] || pages.about;
 document.title = `${title} | ${s.store_name}`;
 $("#t").textContent = title;
-$("#b").innerHTML = esc(body || "Coming soon.").replace(/(\S+@\S+\.\S+)/g, '<a href="mailto:$1"><u>$1</u></a>');
+const links = { "Track order": "order.html", "Shipping information": "page.html?p=shipping", "Returns & refunds": "page.html?p=returns", "Contact us": "page.html?p=contact" };
+let html = esc(body || "")
+  .replace(/^## (.+)$/gm, "<h3>$1</h3>").replace(/<\/h3>\n/g, "</h3>")
+  .replace(/(\S+@\S+\.\S+)/g, '<a href="mailto:$1"><u>$1</u></a>');
+for (const [k, u] of Object.entries(links)) html = html.split(esc(k) + " page").join(`<a href="${u}"><u>${esc(k)}</u></a> page`).split(esc(k) + " policy").join(`<a href="${u}"><u>${esc(k)}</u></a> policy`);
+$("#b").innerHTML = html;
 </script>
 </body>
 </html>
