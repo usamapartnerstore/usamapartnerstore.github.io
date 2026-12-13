@@ -514,7 +514,6 @@ begin
 
   if v_method = 'card' and not s.card_enabled then raise exception 'Card payments are not available right now'; end if;
   if v_method = 'cod' and not s.cod_enabled then raise exception 'Cash on Delivery is not available'; end if;
-  if v_method = 'paypal' and not s.paypal_enabled then raise exception 'PayPal payments are not available right now'; end if;
   if v_method not in ('card','cod','paypal') then raise exception 'Please choose a payment method'; end if;
 
   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then raise exception 'Please enter a valid email address'; end if;
@@ -778,6 +777,30 @@ revoke execute on function public._calc_discount(text, numeric) from public, ano
 -- ---------------------------------------------------------------------
 -- ADMIN FUNCTIONS
 -- ---------------------------------------------------------------------
+-- PayPal (client-side buttons, same as BIATOR): the order page reports the PayPal transaction here.
+-- It is NOT marked Paid automatically - check the transaction in your PayPal account, then set Payment status to Paid in Admin.
+create or replace function public.paypal_report_payment(p_id uuid, p_token uuid, p_paypal_order text, p_capture_id text,
+  p_status text, p_amount numeric, p_currency text, p_payer text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare o public.orders;
+begin
+  select * into o from public.orders where id = p_id for update;
+  if not found or o.access_token <> p_token then raise exception 'Order not found'; end if;
+  if o.payment_method <> 'paypal' then raise exception 'Not a PayPal order'; end if;
+  if exists (select 1 from public.order_events where order_id = o.id and kind = 'paypal_reported') then
+    return jsonb_build_object('ok', true, 'already', true);
+  end if;
+  update public.orders set payment_session_id = left(coalesce(p_paypal_order, ''), 100),
+    payment_intent_id = left(coalesce(p_capture_id, ''), 100) where id = o.id;
+  insert into public.order_events (order_id, kind, message, is_public) values
+    (o.id, 'paypal_reported', 'PayPal payment received - we are confirming it', true),
+    (o.id, 'paypal_check', left('PayPal: ' || coalesce(p_status, '?') || ' ' || coalesce(p_amount::text, '?') || ' ' || coalesce(p_currency, '')
+      || ' (order total ' || o.total || ' ' || o.currency || '), transaction ' || coalesce(p_capture_id, '?') || coalesce(', payer ' || p_payer, '')
+      || '. Check it in your PayPal account, then set Payment status to Paid.', 1000), false);
+  return jsonb_build_object('ok', true);
+end $$;
+grant execute on function public.paypal_report_payment(uuid, uuid, text, text, text, numeric, text, text) to anon, authenticated;
+
 create or replace function public.admin_update_order(p_id uuid, p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare o public.orders; v_status text; v_pay text; v_msg text;
@@ -792,7 +815,7 @@ begin
   if v_status not in ('pending','paid','processing','shipped','delivered','cancelled','refunded') then raise exception 'Invalid status'; end if;
 
   -- Card payments can only be marked paid by the verified payment webhook.
-  if o.payment_method in ('card','paypal') then
+  if o.payment_method = 'card' then
     if v_pay is distinct from o.payment_status and not (o.payment_method = 'paypal' and o.payment_status = 'paid' and v_pay = 'refunded') then
       raise exception 'Online payment status is set automatically by the payment gateway';
     end if;
