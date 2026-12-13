@@ -10,7 +10,7 @@
 /* ===== SoleStreet homepage only (other pages keep assets/style.css as is) ===== */
 .topbar{display:none}                       /* replaced on this page by the moving offers bar */
 .hp{--y:#ffd400;--r:#e4002b;--k:#0d0d0d;overflow-x:hidden}
-.hp .in{max-width:1320px;margin:0 auto;padding:0 20px}
+.hp .hpw{max-width:1320px;margin:0 auto;padding:0 20px}
 .hp section{margin:0 0 64px}
 .hp .kick{display:inline-block;font-size:12px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--r)}
 .hp h2.t{font-size:clamp(26px,3.4vw,40px);font-weight:900;text-transform:uppercase;letter-spacing:-1px;line-height:1}
@@ -39,8 +39,8 @@
 .hero2 .cap > *{opacity:0;transform:translateY(24px);transition:opacity .7s ease,transform .7s ease}
 .hero2 .sl.on .cap > *{opacity:1;transform:none}
 .hero2 .sl.on .cap > *:nth-child(2){transition-delay:.12s}.hero2 .sl.on .cap > *:nth-child(3){transition-delay:.24s}.hero2 .sl.on .cap > *:nth-child(4){transition-delay:.36s}
-.hero2 .tag{display:inline-block;background:var(--y);color:#111;font-weight:900;font-size:12px;letter-spacing:2px;text-transform:uppercase;padding:6px 12px}
-.hero2 h1{font-size:clamp(40px,7.2vw,96px);line-height:.92;font-weight:900;text-transform:uppercase;letter-spacing:-2px;margin:16px 0 14px;max-width:820px}
+.hero2 .tag{display:inline-block;position:relative;z-index:1;background:var(--y);color:#111;font-weight:900;font-size:12px;letter-spacing:2px;text-transform:uppercase;padding:6px 12px}
+.hero2 h1{font-size:clamp(40px,7.2vw,96px);line-height:.95;font-weight:900;text-transform:uppercase;letter-spacing:-2px;margin:22px 0 14px;padding-top:.06em;max-width:820px}
 .hero2 h1 em{font-style:normal;color:var(--y)}
 .hero2 p{font-size:clamp(15px,1.6vw,19px);max-width:520px;margin-bottom:22px;opacity:.92}
 .hero2 .ctas{display:flex;gap:10px;flex-wrap:wrap}
@@ -52,7 +52,7 @@
 
 /* offer strip under hero */
 .flash{background:var(--y);color:#111;margin-bottom:56px!important}
-.flash .in{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
+.flash .hpw{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding-top:16px;padding-bottom:16px}
 .flash b{font-size:clamp(16px,2vw,22px);font-weight:900;text-transform:uppercase;letter-spacing:-.3px}
 .flash .pulse{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--r);margin-right:10px;animation:pulse 1.4s infinite;vertical-align:middle}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(228,0,43,.6)}70%{box-shadow:0 0 0 12px rgba(228,0,43,0)}100%{box-shadow:0 0 0 0 rgba(228,0,43,0)}}
@@ -200,12 +200,12 @@
     <div class="dots" id="heroDots"></div>
   </section>
 
-  <section class="flash hidden" id="flash"><div class="in">
+  <section class="flash hidden" id="flash"><div class="hpw">
     <b><span class="pulse"></span><span id="flashTxt">Exclusive Discounts Available!</span></b>
     <a class="btn" href="#offers">Get your code</a>
   </div></section>
 
-  <div class="in">
+  <div class="hpw">
 
     <!-- coupon codes -->
     <section class="rv hidden" id="offers">
@@ -330,7 +330,7 @@ if (sb) {
   const { data: pb } = await sb.from("products").select("brand_id").eq("is_published", true).limit(5000);
   const count = {}; (pb || []).forEach(r => { if (r.brand_id) count[r.brand_id] = (count[r.brand_id] || 0) + 1; });
   const shown = brands.filter(b => count[b.id]).sort((a, b) => count[b.id] - count[a.id]);
-  $("#brandwall").innerHTML = shown.map(b => `<a href="shop.html?brand=${esc(b.slug)}">${esc(b.name)}<small>${count[b.id]} styles</small></a>`).join("");
+  $("#brandwall").innerHTML = shown.map(b => `<a href="shop.html?brand=${esc(b.slug)}">${esc(b.name)}<small>${count[b.id]} ${count[b.id] === 1 ? "style" : "styles"}</small></a>`).join("");
 }
 
 /* ---------- auto-moving product sliders ---------- */
