@@ -134,6 +134,44 @@ export function productCard(p) {
 }
 export const CARD_FIELDS = "id,slug,title,price,compare_at_price,images,colors,created_at,stock,track_stock,sold_count,brand:brands(name,slug)";
 
+/* ---------- public discount offers (only codes the admin marked "show on website") ---------- */
+let _offers = null;
+export async function getOffers() {
+  if (_offers) return _offers;
+  if (!sb) return (_offers = []);
+  const { data } = await sb.rpc("public_offers");
+  return (_offers = data || []);
+}
+export function offerAmount(o, s = _settings) {
+  const v = Number(o.value);
+  return o.kind === "percent" ? `${v}% OFF` : `${s?.currency_symbol ?? "$"}${Number.isInteger(v) ? v : v.toFixed(2)} OFF`;
+}
+function offerTerms(o) {
+  return [Number(o.min_subtotal) > 0 && `Min. spend ${money(o.min_subtotal)}`, o.expires_at && `Ends ${new Date(o.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`].filter(Boolean).join(" · ");
+}
+export function offerCards(list) {
+  return list.map((o) => `<div class="offer">
+    <div class="amt">${esc(offerAmount(o))}</div>
+    <div class="lbl">${esc(o.label || "Discount on your order")}</div>
+    <div class="code"><span>${esc(o.code)}</span><button type="button" class="btn sm" data-copy="${esc(o.code)}">Copy code</button></div>
+    ${offerTerms(o) ? `<div class="small muted">${esc(offerTerms(o))}</div>` : ""}
+  </div>`).join("");
+}
+export function offerStrip(list) {
+  if (!list.length) return "";
+  return `<div class="offer-strip"><b>Offers:</b> ${list.map((o) => `<span>${esc(offerAmount(o))} with <button type="button" class="codechip" data-copy="${esc(o.code)}" title="Copy code">${esc(o.code)}</button></span>`).join("")}<span class="muted">One code per order.</span></div>`;
+}
+export function bindCopy(root = document, onCopy) {
+  $$("[data-copy]", root).forEach((b) => b.addEventListener("click", async () => {
+    const code = b.dataset.copy;
+    try { await navigator.clipboard.writeText(code); } catch {
+      const t = document.createElement("textarea"); t.value = code; document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); } catch {} t.remove();
+    }
+    if (onCopy) onCopy(code); else toast(`Code ${code} copied - use it in your bag or at checkout`);
+  }));
+}
+
 /* ---------- header & footer ---------- */
 const ICON = {
   search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
@@ -194,7 +232,7 @@ export async function renderShell() {
       <div>${logoHtml(s)}<p style="margin-top:10px;max-width:360px">${esc(s.tagline || "")}</p>
         ${s.support_email ? `<p style="margin-top:10px">${esc(s.support_email)}</p>` : ""}${s.support_phone ? `<p>${esc(s.support_phone)}</p>` : ""}</div>
       <div><h5>Shop</h5><ul><li><a href="shop.html?gender=women">Women</a></li><li><a href="shop.html?gender=men">Men</a></li><li><a href="shop.html?gender=kids">Kids</a></li><li><a href="shop.html?sort=new">New in</a></li><li><a href="shop.html?sale=1">Sale</a></li><li><a href="brands.html">Brands</a></li></ul></div>
-      <div><h5>Help</h5><ul><li><a href="order.html">Track your order</a></li><li><a href="page.html?p=shipping">Shipping</a></li><li><a href="page.html?p=returns">Returns &amp; refunds</a></li><li><a href="page.html?p=contact">Contact us</a></li><li><a href="account.html">My account</a></li></ul></div>
+      <div><h5>Help</h5><ul><li><a href="order.html">Track your order</a></li><li><a href="page.html?p=shipping">Shipping</a></li><li><a href="page.html?p=returns">Returns &amp; refunds</a></li><li><a href="page.html?p=payment">Payment information</a></li><li><a href="page.html?p=faq">FAQ</a></li><li><a href="page.html?p=contact">Contact us</a></li><li><a href="account.html">My account</a></li></ul></div>
       <div><h5>Company</h5><ul><li><a href="page.html?p=about">About us</a></li><li><a href="page.html?p=privacy">Privacy policy</a></li><li><a href="page.html?p=terms">Terms &amp; conditions</a></li></ul></div>
     </div>
     <div class="legal"><span>&copy; ${new Date().getFullYear()} ${esc(s.store_name)}. All rights reserved.</span><span>Secure payments. We never store your card details.</span></div>
