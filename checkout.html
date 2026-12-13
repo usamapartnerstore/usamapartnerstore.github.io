@@ -22,7 +22,7 @@ const COUNTRIES = CODES.map(c => dn.of(c)).sort();
 
 const lines = (await refreshCart()).filter(l => !l.unavailable);
 if (!lines.length) { $("#co").innerHTML = `<div class="empty-state"><h3>Your bag is empty</h3><p style="margin-top:14px"><a class="btn" href="shop.html">Start shopping</a></p></div>`; }
-else if (!s.card_enabled && !s.cod_enabled && !(s.paypal_enabled || PAYPAL_CLIENT_ID)) { $("#co").innerHTML = `<div class="alert info">We're not taking orders just yet - checkout will open very soon. Your bag has been saved.</div>`; }
+else if (!s.card_enabled && !s.cod_enabled && !(s.paypal_enabled || PAYPAL_CLIENT_ID)) { $("#co").innerHTML = `<div class="alert info">Online payment is not available at the moment. Your bag has been saved - please <a href="page.html?p=contact"><u>contact us</u></a> to complete your order.</div>`; }
 else await build();
 
 async function build() {
@@ -38,11 +38,22 @@ async function build() {
   const d = addrs[0] || {};
   let coupon = JSON.parse(localStorage.getItem("ss_coupon") || "null");
   const subtotal = lines.reduce((a, l) => a + l.price * l.qty, 0);
+  let couponMsg = "";
   if (coupon) {
     const { data } = await sb.rpc("check_coupon", { p_code: coupon.code, p_subtotal: subtotal });
-    coupon = data?.valid ? { code: data.code, discount: Number(data.discount) } : null;
+    if (data?.valid) coupon = { code: data.code, discount: Number(data.discount) };
+    else { couponMsg = `${coupon.code}: ${data?.message || "This code is not valid"}`; coupon = null; localStorage.removeItem("ss_coupon"); }
   }
-  const t = calcTotals(subtotal, coupon?.discount || 0, s);
+  const totalsHtml = () => {
+    const t = calcTotals(subtotal, coupon?.discount || 0, s);
+    return `<div class="r" style="margin-top:10px"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
+      ${coupon ? `<div class="r"><span>Discount (${esc(coupon.code)}) <button type="button" class="rm" id="rmc" style="margin:0">remove</button></span><span>−${money(t.discount)}</span></div>` : ""}
+      <div class="r"><span>Shipping</span><span>${t.shipping ? money(t.shipping) : "Free"}</span></div>
+      ${t.tax > 0 && !s.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(t.tax)}</span></div>` : ""}
+      <div class="r tot"><span>Total</span><span>${money(t.total)}</span></div>
+      ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
+      ${coupon ? "" : `<div class="coupon"><input id="ccode" placeholder="Discount code" aria-label="Discount code" autocomplete="off"><button type="button" class="btn sm" id="capply">Apply</button></div>`}`;
+  };
   const methods = [
     (s.paypal_enabled || PAYPAL_CLIENT_ID) && { v: "paypal", t: "PayPal or Debit / Credit card", d: "Pay with your PayPal account, or with any Visa, Mastercard, Amex or Discover card through PayPal - no PayPal account needed." },
     s.card_enabled && { v: "card", t: "Credit / debit card", d: "Pay securely with Stripe. You'll be taken to a secure payment page." },
@@ -76,18 +87,29 @@ async function build() {
     <aside class="summary">
       <h3>Order summary</h3>
       ${lines.map(l => `<div class="mini"><img src="${img(l.image)}" alt="" onerror="this.src='${PLACEHOLDER}'"><div><b>${esc(l.title)}</b><br><span class="muted">${[l.color, l.size && "Size " + l.size].filter(Boolean).map(esc).join(" · ")} · Qty ${l.qty}</span></div><div>${money(l.price * l.qty)}</div></div>`).join("")}
-      <div class="r" style="margin-top:10px"><span>Subtotal</span><span>${money(t.subtotal)}</span></div>
-      ${coupon ? `<div class="r"><span>Discount (${esc(coupon.code)})</span><span>−${money(t.discount)}</span></div>` : ""}
-      <div class="r"><span>Shipping</span><span>${t.shipping ? money(t.shipping) : "Free"}</span></div>
-      ${t.tax > 0 && !s.tax_inclusive ? `<div class="r"><span>${esc(s.tax_label)}</span><span>${money(t.tax)}</span></div>` : ""}
-      <div class="r tot"><span>Total</span><span>${money(t.total)}</span></div>
-      ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
+      <div id="tots">${totalsHtml()}</div>
+      <div id="cerr" class="small" style="color:var(--accent)">${esc(couponMsg)}</div>
       <div id="err"></div>
       <button class="btn red block" id="place" style="margin-top:14px">Place order</button>
 <div id="ppbtn" hidden style="margin-top:14px"></div>
       <p class="small muted" style="margin-top:10px">By placing your order you agree to our <a href="page.html?p=terms"><u>terms</u></a> and <a href="page.html?p=privacy"><u>privacy policy</u></a>.</p>
     </aside>
   </form>`;
+
+  // discount code: one per order. Checked on the server here, and the server recalculates it again when the order is placed.
+  const drawTotals = () => {
+    $("#tots").innerHTML = totalsHtml();
+    $("#rmc")?.addEventListener("click", () => { coupon = null; localStorage.removeItem("ss_coupon"); $("#cerr").textContent = ""; drawTotals(); });
+    $("#capply")?.addEventListener("click", applyCode);
+    $("#ccode")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyCode(); } });
+  };
+  const applyCode = async () => {
+    const code = $("#ccode").value.trim(); if (!code) return;
+    const { data } = await sb.rpc("check_coupon", { p_code: code, p_subtotal: subtotal });
+    if (data?.valid) { coupon = { code: data.code, discount: Number(data.discount) }; localStorage.setItem("ss_coupon", JSON.stringify(coupon)); $("#cerr").textContent = ""; drawTotals(); }
+    else $("#cerr").textContent = data?.message || "This code is not valid";
+  };
+  drawTotals();
 
   const isPP = () => !!PAYPAL_CLIENT_ID && ($("#form").payment_method?.value || "") === "paypal";
 const syncPay = () => { const pp = isPP(); $("#place").style.display = pp ? "none" : ""; $("#ppbtn").hidden = !pp; };
