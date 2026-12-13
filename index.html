@@ -20,7 +20,7 @@
     </a>
     <a class="tile" href="shop.html?sale=1">
       <img src="https://images.unsplash.com/photo-1460353581641-37baddab0fa2?w=900&q=80" alt="">
-      <div class="cap"><h2>Sale</h2><span class="btn light">Shop sale</span></div>
+      <div class="cap"><h2>Winter Sale</h2><span class="btn light">Shop sale</span></div>
     </a>
   </div>
 
@@ -31,9 +31,11 @@
     <div><b>Customer support</b>We're here to help</div>
   </div>
 
-  <div id="launching" class="hidden">
-    <div class="empty-state"><h3>New collection arriving soon</h3><p>We're adding products to the store right now. Check back shortly.</p></div>
-  </div>
+  <section class="blk hidden" id="secOffers">
+    <div class="sec-h"><h2>Christmas &amp; New Year offers</h2><a href="shop.html">Shop all shoes</a></div>
+    <div class="offers" id="offers"></div>
+    <p class="small muted offers-note">Enter your code in your bag or at checkout. The discount is taken off your order subtotal. One code per order.</p>
+  </section>
 
   <section class="blk hidden" id="secNew"><div class="sec-h"><h2>New arrivals</h2><a href="shop.html?sort=new">View all</a></div><div class="grid" id="gNew"></div></section>
 
@@ -54,14 +56,15 @@
   <section class="blk"><div class="sec-h"><h2>Shop by brand</h2><a href="brands.html">All brands</a></div><div class="brandgrid" id="brands"></div></section>
 
   <section class="blk">
-    <div class="promo"><div><h3>Winter boots<br>are here</h3><p>Chelsea, hiking &amp; chunky styles to beat the cold.</p></div><a href="shop.html?category=boots" class="btn">Shop boots</a></div>
+    <div class="promo"><div><h3>Winter footwear</h3><p>Boots, hiking shoes and cold-weather styles for the winter months.</p></div><a href="shop.html?category=boots" class="btn">Shop boots</a></div>
   </section>
 </main>
 
 <script type="module">
-import { sb, renderShell, getBrands, getCategories, productCard, CARD_FIELDS, esc, $ } from "./assets/app.js";
+import { sb, renderShell, getBrands, getCategories, getOffers, offerCards, bindCopy, productCard, CARD_FIELDS, esc, $ } from "./assets/app.js";
 await renderShell();
-const [brands, cats] = await Promise.all([getBrands(), getCategories()]);
+const [brands, cats, offers] = await Promise.all([getBrands(), getCategories(), getOffers()]);
+if (offers.length) { $("#offers").innerHTML = offerCards(offers); bindCopy($("#offers")); $("#secOffers").classList.remove("hidden"); }
 $("#brands").innerHTML = brands.map(b => `<a href="shop.html?brand=${b.slug}">${b.logo_url ? `<img src="${esc(b.logo_url)}" alt="${esc(b.name)}">` : esc(b.name)}</a>`).join("");
 $("#cats").innerHTML = cats.map(c => `<a href="shop.html?category=${c.slug}">${esc(c.name)}</a>`).join("");
 
@@ -76,8 +79,7 @@ if (sb) {
   fill("#secNew", "#gNew", n.data);
   if ((n.data || []).length >= 4) fill("#secBest", "#gBest", b.data);
   fill("#secSale", "#gSale", (s.data || []).filter(p => Number(p.compare_at_price) > Number(p.price)).slice(0, 8));
-  if (!(n.data || []).length) $("#launching").classList.remove("hidden");
-} else $("#launching").classList.remove("hidden");
+}
 </script>
 </body>
 </html>
