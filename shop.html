@@ -10,6 +10,7 @@
 <main class="wrap">
   <div class="crumbs" id="crumbs"><a href="index.html">Home</a> / Shop</div>
   <div id="banner"></div>
+  <div id="offerstrip"></div>
   <div class="listing">
     <aside class="filters" id="filters"></aside>
     <div>
@@ -32,8 +33,9 @@
 </main>
 
 <script type="module">
-import { sb, renderShell, getBrands, getCategories, productCard, CARD_FIELDS, esc, $, $$, money } from "./assets/app.js";
+import { sb, renderShell, getBrands, getCategories, getOffers, offerStrip, bindCopy, productCard, CARD_FIELDS, esc, $, $$, money } from "./assets/app.js";
 await renderShell();
+getOffers().then((o) => { $("#offerstrip").innerHTML = offerStrip(o); bindCopy($("#offerstrip")); });
 const brands = await getBrands(), cats = await getCategories();
 const P = new URLSearchParams(location.search);
 const st = {
@@ -98,7 +100,7 @@ async function load() {
   if (error) { $("#grid").innerHTML = `<div class="alert err">${esc(error.message)}</div>`; return; }
   total = count || 0;
   const html = (data || []).map(productCard).join("");
-  if (page === 0) $("#grid").innerHTML = html || `<div class="empty-state" style="grid-column:1/-1"><h3>No products found</h3><p>${brand && !st.q ? `New ${esc(brand.name)} styles are coming soon.` : "Try removing some filters or searching for something else."}</p><p style="margin-top:14px"><a class="btn" href="shop.html">Browse all shoes</a></p></div>`;
+  if (page === 0) $("#grid").innerHTML = html || `<div class="empty-state" style="grid-column:1/-1"><h3>No products found</h3><p>${brand && !st.q ? `There are no ${esc(brand.name)} styles matching these filters right now.` : "Try removing some filters or searching for something else."}</p><p style="margin-top:14px"><a class="btn" href="shop.html">Browse all shoes</a></p></div>`;
   else $("#grid").insertAdjacentHTML("beforeend", html);
   $("#count").textContent = `${total} ${total === 1 ? "product" : "products"}`;
   $("#more").classList.toggle("hidden", (page + 1) * PAGE >= total);
