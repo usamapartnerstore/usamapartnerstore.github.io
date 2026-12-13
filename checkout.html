@@ -84,11 +84,57 @@ async function build() {
       ${t.tax > 0 && s.tax_inclusive ? `<div class="small muted">Includes ${money(t.tax)} ${esc(s.tax_label)}</div>` : ""}
       <div id="err"></div>
       <button class="btn red block" id="place" style="margin-top:14px">Place order</button>
+<div id="ppbtn" hidden style="margin-top:14px"></div>
       <p class="small muted" style="margin-top:10px">By placing your order you agree to our <a href="page.html?p=terms"><u>terms</u></a> and <a href="page.html?p=privacy"><u>privacy policy</u></a>.</p>
     </aside>
   </form>`;
 
-  $$(".pay-opt input").forEach(r => r.onchange = () => $$(".pay-opt").forEach(o => o.classList.toggle("on", o.contains(r) && r.checked)));
+  const isPP = () => !!PAYPAL_CLIENT_ID && ($("#form").payment_method?.value || "") === "paypal";
+const syncPay = () => { const pp = isPP(); $("#place").hidden = pp; $("#ppbtn").hidden = !pp; };
+$$(".pay-opt input").forEach(r => r.onchange = () => { $$(".pay-opt").forEach(o => o.classList.toggle("on", o.contains(r) && r.checked)); syncPay(); });
+syncPay();
+
+// PayPal + Debit/Credit card buttons right here on checkout (same as BIATOR). Money goes to the PayPal account of PAYPAL_CLIENT_ID.
+const CUR = String(s.currency || "USD").toUpperCase();
+let ppOrder = null;
+const formOk = () => {
+  const bad = [...$("#form").querySelectorAll("[required]")].find(i => !i.value.trim());
+  if (bad) { bad.focus(); $("#err").innerHTML = `<div class="alert err">Please fill in all required fields.</div>`; return false; }
+  $("#err").innerHTML = ""; return true;
+};
+const payloadOf = () => { const fd = Object.fromEntries(new FormData($("#form"))); return { ...fd, payment_method: "paypal", save_address: !!fd.save_address, coupon_code: coupon?.code || "", items: lines.map(l => ({ variant_id: l.variant_id, quantity: l.qty })) }; };
+if (PAYPAL_CLIENT_ID && methods.some(m => m.v === "paypal")) {
+  const sc = document.createElement("script");
+  sc.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(PAYPAL_CLIENT_ID)}&currency=${CUR}&intent=capture&enable-funding=card`;
+  sc.onerror = () => { $("#ppbtn").innerHTML = `<div class="alert err">Payment could not load. Please refresh the page.</div>`; };
+  sc.onload = () => paypal.Buttons({
+    style: { layout: "vertical", shape: "pill", label: "pay" },
+    onClick: (data, actions) => (formOk() ? actions.resolve() : actions.reject()),
+    createOrder: async (data, actions) => {
+      if (!ppOrder) {
+        const { data: o, error } = await sb.rpc("place_order", { p: payloadOf() });
+        if (error) { $("#err").innerHTML = `<div class="alert err">${esc(errMsg(error))}</div>`; throw error; }
+        ppOrder = o; clearCart();
+      }
+      return actions.order.create({
+        purchase_units: [{ reference_id: ppOrder.order_number, invoice_id: `${ppOrder.order_number}-${String(ppOrder.id).slice(0, 8)}`, custom_id: ppOrder.id,
+          description: lines.map(l => `${l.qty} x ${l.title}${l.size ? " (size " + l.size + ")" : ""}`).join(", ").slice(0, 127) || `SoleStreet order ${ppOrder.order_number}`,
+          amount: { currency_code: CUR, value: Number(ppOrder.total).toFixed(2) } }],
+        application_context: { shipping_preference: "NO_SHIPPING", brand_name: s.store_name || "SoleStreet" } });
+    },
+    onApprove: (data, actions) => actions.order.capture().then(async (cap) => {
+      $("#ppbtn").innerHTML = `<div class="spinner"></div>`;
+      const c = cap?.purchase_units?.[0]?.payments?.captures?.[0];
+      await sb.rpc("paypal_report_payment", { p_id: ppOrder.id, p_token: ppOrder.access_token, p_paypal_order: data.orderID, p_capture_id: c?.id || cap?.id || "",
+        p_status: c?.status || cap?.status || "", p_amount: Number(c?.amount?.value || 0), p_currency: c?.amount?.currency_code || CUR, p_payer: cap?.payer?.email_address || null })
+        .then(({ error }) => error && console.error("payment report failed", error));
+      location.href = `order.html?id=${ppOrder.id}&t=${ppOrder.access_token}&paid=1`;
+    }),
+    onCancel: () => { if (ppOrder) location.href = `order.html?id=${ppOrder.id}&t=${ppOrder.access_token}&cancelled=1`; },
+    onError: () => { if (!$("#err").innerHTML) $("#err").innerHTML = `<div class="alert err">Payment didn't go through. Please try again or use another card.</div>`; },
+  }).render("#ppbtn");
+  document.head.append(sc);
+}
   $("#saved")?.addEventListener("change", e => {
     const a = addrs[e.target.value], f = $("#form");
     ["full_name", "phone", "country", "address_line1", "address_line2", "city", "state", "postal_code"].forEach(k => { if (f[k]) f[k].value = a[k] || ""; });
