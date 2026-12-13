@@ -482,6 +482,19 @@ begin
   o_code := c.code;
 end $$;
 
+-- Offers the admin chose to show on the website (homepage, shop, bag). Only public, active, usable codes.
+alter table public.coupons add column if not exists is_public boolean not null default false;
+alter table public.coupons add column if not exists label text;
+create or replace function public.public_offers() returns table(code text, kind text, value numeric, min_subtotal numeric, expires_at timestamptz, label text)
+language sql stable security definer set search_path = public as $$
+  select c.code, c.kind, c.value, c.min_subtotal, c.expires_at, c.label from public.coupons c
+  where c.is_public and c.is_active
+    and (c.starts_at is null or c.starts_at <= now()) and (c.expires_at is null or c.expires_at > now())
+    and (c.max_uses is null or c.used_count < c.max_uses)
+  order by c.value desc, c.code;
+$$;
+grant execute on function public.public_offers() to anon, authenticated;
+
 create or replace function public.check_coupon(p_code text, p_subtotal numeric) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare d record;
