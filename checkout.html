@@ -90,7 +90,7 @@ async function build() {
   </form>`;
 
   const isPP = () => !!PAYPAL_CLIENT_ID && ($("#form").payment_method?.value || "") === "paypal";
-const syncPay = () => { const pp = isPP(); $("#place").hidden = pp; $("#ppbtn").hidden = !pp; };
+const syncPay = () => { const pp = isPP(); $("#place").style.display = pp ? "none" : ""; $("#ppbtn").hidden = !pp; };
 $$(".pay-opt input").forEach(r => r.onchange = () => { $$(".pay-opt").forEach(o => o.classList.toggle("on", o.contains(r) && r.checked)); syncPay(); });
 syncPay();
 
